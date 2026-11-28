@@ -173,7 +173,7 @@ function chatOkResponse(summary: string, model = "deepseek-flash"): FetchRespons
  * @returns 模拟响应。
  */
 function routedFetch(input: string): Promise<FetchResponse> {
-  if (input.startsWith("https://chat.example.test/api/ai/summarize")) {
+  if (input.startsWith("/api/ai/summarize")) {
     return Promise.resolve(serverOkResponse("默认总结", 2));
   }
   if (input.endsWith("/chat/completions")) {
@@ -197,7 +197,7 @@ function bindStubContext(): void {
       }
     : undefined;
   const ctx = {
-    server: { lang: "zh_cn", getUid: () => "", getCid: () => messagesState.channelId, serverSocket: "https://chat.example.test", serverId: "" },
+    server: { lang: "zh_cn", getUid: () => "", getCid: () => messagesState.channelId, serverSocket: "", serverId: "" },
     storage: {
       async get(key: string) {
         return storage.get(key) ?? null;
@@ -373,7 +373,7 @@ describe("AiSummaryHost", () => {
     await vm.summarize("c1");
     await flushPromises();
     expect(fetchCalls).toHaveLength(0);
-    expect(wrapper.text()).toContain("https://chat.example.test/api/ai/summarize");
+    expect(wrapper.text()).toContain("/api/ai/summarize");
     const cancel = wrapper.findAll(".ai-summary-panel__confirm button").find((button) => button.text() === "取消");
     expect(cancel).toBeDefined();
     await cancel!.trigger("click");
@@ -402,7 +402,7 @@ describe("AiSummaryHost", () => {
     expect(wrapper.text()).toContain("研发");
     expect(wrapper.text()).toContain("共 2 条消息");
     expect(fetchCalls).toHaveLength(1);
-    expect(fetchCalls[0]!.input).toBe("https://chat.example.test/api/ai/summarize");
+    expect(fetchCalls[0]!.input).toBe("/api/ai/summarize");
     expect(JSON.parse(String(fetchCalls[0]!.init?.body))).toEqual({
       channel_id: "c1",
       messages: ["Alice: 第一条", "Alice: 第二条"],
@@ -613,7 +613,7 @@ describe("AiSummaryHost", () => {
 
       expect(secretStatusCalls).toBe(0);
       expect(fetchCalls).toHaveLength(1);
-      expect(fetchCalls[0]!.input).toBe("https://chat.example.test/api/ai/summarize");
+      expect(fetchCalls[0]!.input).toBe("/api/ai/summarize");
       expect(wrapper.text()).toContain("默认总结");
       expect(wrapper.text()).toContain("来源：聊天服务端 /api/ai/summarize");
     });
@@ -686,7 +686,7 @@ describe("AiSummaryHost", () => {
       await summarize("c1");
 
       expect(fetchCalls).toHaveLength(1);
-      expect(fetchCalls[0]!.input).toBe("https://chat.example.test/api/ai/summarize");
+      expect(fetchCalls[0]!.input).toBe("/api/ai/summarize");
       expect(wrapper.text()).toContain("默认总结");
       expect(wrapper.text()).toContain("来源：聊天服务端 /api/ai/summarize");
       expect(wrapper.text()).not.toContain("设置 → 插件设置");
