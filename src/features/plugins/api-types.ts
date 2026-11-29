@@ -4,7 +4,6 @@
  * 仅导出 plugins 对外稳定可见的公共类型，避免把内部 store / runtime 实现细节暴露为公共 API。
  */
 
-import type { Component } from "vue";
 import type { DomainBinding, DomainRegistryHostBridge } from "./contracts/domainRegistry";
 import type { PluginChannelHistoryLoadResult, PluginChannelMessage, PluginChatContext, PluginComposerPayload, PluginContext, PluginCurrentChannelMessagesSnapshot, PluginMessagesApi, PluginOverlayMountHandle, PluginSecretsApi, PluginSecretStatus, PluginSettingsContribution, PluginSettingsItemInput } from "./domain/types/pluginRuntimeTypes";
 import type {
@@ -32,22 +31,7 @@ export type { DomainRegistryHostBridge, PluginChannelHistoryLoadResult, PluginCh
  */
 export type { PluginUiBridge } from "./runtime";
 
-/**
- * 插件在 chat 工具栏注册的动作。
- *
- * 说明：
- * - `id` 用于去重与反注册；
- * - `order` 越小越靠前；缺省按 0 处理；
- * - `onClick` 为点击回调。
- */
-export type ToolbarAction = {
-  id: string;
-  label: string;
-  icon?: Component;
-  order?: number;
-  /** 点击回调，宿主实时注入当前频道上下文（channelId/targetUserId 等） */
-  onClick: (ctx: PluginChatContext) => void;
-};
+export type { PluginToolbarAction as ToolbarAction } from "./domain/types/pluginRuntimeTypes";
 export type {
   PluginCatalogEntryLike,
 };

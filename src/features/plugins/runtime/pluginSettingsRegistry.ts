@@ -49,6 +49,15 @@ function normalize(value: string | undefined): string {
   return String(value ?? "").trim();
 }
 
+function resolveText(value: string | (() => string) | undefined): string {
+  try {
+    const text = typeof value === "function" ? value() : value;
+    return typeof text === "string" ? text.trim() : "";
+  } catch {
+    return "";
+  }
+}
+
 /**
  * 规范化关键词列表（trim + 去空 + 去重，保持首次出现顺序）。
  *
@@ -121,7 +130,8 @@ export function createPluginSettingsRegistry(serverSocket = ""): PluginSettingsR
     register(pluginId: string, input: PluginSettingsItemInput): () => void {
       const id = normalize(pluginId);
       const itemId = normalize(input?.id);
-      const title = normalize(input?.title);
+      const readTitle = input?.title;
+      const title = resolveText(readTitle);
       if (!id || !PLUGIN_SETTINGS_ITEM_ID_PATTERN.test(itemId) || !title || !input?.component) {
         logger.warn("Action: plugins_settings_item_invalid", {
           pluginId: id,
@@ -144,10 +154,15 @@ export function createPluginSettingsRegistry(serverSocket = ""): PluginSettingsR
       }
 
       seq += 1;
+      const readDescription = input.description;
       const entry: Entry = {
         id: itemId,
-        title,
-        description: normalize(input.description) || undefined,
+        get title() {
+          return typeof readTitle === "function" ? resolveText(readTitle) || title : title;
+        },
+        get description() {
+          return resolveText(readDescription) || undefined;
+        },
         keywords: Object.freeze(normalizeKeywords(input.keywords)),
         order: normalizeOrder(input.order),
         component: input.component as Component,

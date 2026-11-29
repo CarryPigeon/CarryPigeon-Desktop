@@ -11,5 +11,21 @@
   "providesDomains": [
     "group_notice"
   ],
-  "entryApiVersion": 2
+  "entryApiVersion": 2,
+  "display": {
+    "locales": {
+      "zh_cn": {
+        "name": "群公告",
+        "tagline": "来自服务器的群组通知",
+        "description": "从当前服务器获取群公告列表，渲染 group_notice 消息并保存已读游标。",
+        "usage": "打开频道，点击聊天顶部的群公告按钮。"
+      },
+      "en_us": {
+        "name": "Group Notices",
+        "tagline": "Server-sourced group notifications",
+        "description": "Fetches group notices from the current server, renders group_notice messages, and persists the read cursor.",
+        "usage": "Open a channel and select Group Notices in the chat toolbar."
+      }
+    }
+  }
 }

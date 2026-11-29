@@ -50,7 +50,25 @@
 - `download.url`
 - `download.sha256`
 
-## 5. 关联文档
+## 5. 随客户端分发的插件展示资料
+
+自带插件可在其 `manifest.json` 中提供可选的 `display`。宿主读取分发的 `/plugins/<id>/manifest.json`，不需要执行插件入口，也不要求插件处于启用状态。
+
+```json
+{
+  "display": {
+    "locales": {
+      "zh_cn": { "name": "示例插件", "tagline": "功能摘要", "description": "详细说明", "usage": "从聊天工具栏打开。" },
+      "en_us": { "name": "Example plugin", "tagline": "Short summary", "description": "Full description", "usage": "Open it from the chat toolbar." }
+    },
+    "showSettings": true
+  }
+}
+```
+
+`usage` 缺失时不显示使用说明。`showSettings` 只控制宿主详情页是否提供设置快捷入口。这些字段仅用于展示，不参与安装、权限或插件入口校验；不要求旧版第三方安装包修改 `plugin.json`。
+
+## 6. 关联文档
 
 - 入口导出：`docs/design/plugin/PLUGIN-ENTRY-API.md`
 - 运行时：`docs/design/client/PLUGIN-RUNTIME.md`

@@ -20,8 +20,8 @@ export type ServerRuntimeOptions = {
   getCid(): string;
   /** 实时读取当前用户 id。 */
   getUid(): string;
-  /** 当前界面语言。 */
-  lang: string;
+  /** 实时读取当前界面语言。 */
+  getLang(): string;
 };
 
 export type ServerRuntime = {
@@ -49,7 +49,7 @@ export function createServerRuntime(options: ServerRuntimeOptions): ServerRuntim
       serverId: options.serverId,
       getCid: options.getCid,
       getUid: options.getUid,
-      lang: options.lang,
+      getLang: options.getLang,
     }),
   );
   // 将 Cordis 内部的 error / warning 路由到宿主统一日志（英文 + Action 前缀），

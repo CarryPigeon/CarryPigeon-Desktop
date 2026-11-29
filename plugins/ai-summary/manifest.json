@@ -13,5 +13,22 @@
   "providesDomains": [
     "ai_summary"
   ],
-  "entryApiVersion": 2
+  "entryApiVersion": 2,
+  "display": {
+    "locales": {
+      "zh_cn": {
+        "name": "AI 摘要",
+        "tagline": "读取当前频道消息生成摘要",
+        "description": "读取当前频道已载入的消息（messages:read，最多 500 条），使用插件配置的 OpenAI 兼容 AI provider 生成摘要；未配置时回退到当前服务器的 /api/ai/summarize。API Key 由宿主操作系统凭据存储保管。",
+        "usage": "打开频道，点击聊天顶部的 AI 摘要按钮。服务来源可在插件设置中配置。"
+      },
+      "en_us": {
+        "name": "AI Summary",
+        "tagline": "Generate a digest from the current channel",
+        "description": "Reads loaded messages from the current channel (messages:read, capped at 500) and summarizes them with the plugin-configured OpenAI-compatible provider, falling back to the current server /api/ai/summarize endpoint. API keys are held by the host OS credential store.",
+        "usage": "Open a channel and select AI Summary in the chat toolbar. Configure the service in Plugin settings."
+      }
+    },
+    "showSettings": true
+  }
 }

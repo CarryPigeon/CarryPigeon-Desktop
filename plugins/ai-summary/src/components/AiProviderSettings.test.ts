@@ -7,6 +7,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { nextTick, ref } from "vue";
 import type { Context } from "@/features/plugins/sdk";
 import { bindContext, unbindContext } from "../host/bridge";
 import { PROVIDER_CONFIG_STORAGE_KEY, resetProviderConfigForTests } from "../host/providerConfig";
@@ -14,6 +15,7 @@ import { API_KEY_SECRET_NAME } from "../domain/openaiClient";
 import AiProviderSettings from "./AiProviderSettings.vue";
 
 const storage = new Map<string, unknown>();
+const locale = ref("zh_cn");
 let secretConfigured = false;
 let secureStorageAvailable = true;
 let secretSetCalls: Array<{ name: string; value: string }> = [];
@@ -23,7 +25,7 @@ let fetchCalls: Array<{ input: string; init?: { headers?: Record<string, string>
 /** 绑定最小宿主上下文（storage / secrets / network）。 */
 function bindStubContext(): void {
   const ctx = {
-    server: { lang: "zh_cn", getUid: () => "", getCid: () => "", serverSocket: "", serverId: "" },
+    server: { get lang() { return locale.value; }, getUid: () => "", getCid: () => "", serverSocket: "", serverId: "" },
     storage: {
       async get(key: string) {
         return storage.get(key) ?? null;
@@ -85,6 +87,7 @@ function persistedConfig(): Record<string, unknown> {
 
 beforeEach(() => {
   storage.clear();
+  locale.value = "zh_cn";
   secretConfigured = false;
   secureStorageAvailable = true;
   secretSetCalls = [];
@@ -115,6 +118,16 @@ describe("AiProviderSettings", () => {
     ]);
     expect(wrapper.find(".ai-provider-settings__status").attributes("data-state")).toBe("pending");
     expect(wrapper.text()).toContain("自配 AI 未配置");
+  });
+
+  it("切换语言时更新服务选项与预设说明", async () => {
+    wrapper = await mountSettings();
+    expect(wrapper.text()).toContain("本地 Ollama");
+    expect(wrapper.text()).toContain("官方 OpenAI 接口");
+    locale.value = "en-US";
+    await nextTick();
+    expect(wrapper.text()).toContain("Local Ollama");
+    expect(wrapper.text()).toContain("Official OpenAI endpoint");
   });
 
   it("切换 provider：套用预设 base URL/模型、标记已选择并持久化", async () => {

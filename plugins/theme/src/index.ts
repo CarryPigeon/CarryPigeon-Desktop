@@ -31,13 +31,14 @@ import {
 } from "./domain/themes";
 import { createLogger } from "./shared/logger";
 import ThemePicker from "./components/ThemePicker.vue";
+import { translate } from "./i18n";
 import "./styles/theme.css";
 
 const logger = createLogger("plugin");
 
 export const name = "theme";
 export const manifest = themeManifest;
-export const inject = ["ui", "storage"];
+export const inject = ["ui", "storage", "server"];
 
 // 工具栏图标：复用宿主共享的 TDesign Icon 组件实例。
 function makeIcon(name: string): Component {
@@ -164,8 +165,10 @@ export function apply(ctx: Context): void {
       });
   }
 
+  const readLanguage = () => ctx.server?.lang;
   const overlay = ctx.ui?.mountOverlay(ThemePicker, {
     props: {
+      readLanguage,
       readPreference: () => readHostPreference() ?? current ?? readAppliedTheme(),
       selectPreference: (preference: ThemePreference) => {
         if (disposed) return;
@@ -178,6 +181,7 @@ export function apply(ctx: Context): void {
   const action: ToolbarAction = {
     id: "theme.cycle",
     label: "",
+    ariaLabel: () => translate(readLanguage(), "changeAppearance"),
     icon: ThemeIcon,
     order: 60,
     onClick: () => {

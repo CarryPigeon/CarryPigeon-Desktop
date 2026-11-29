@@ -7,5 +7,22 @@
     "storage"
   ],
   "providesDomains": [],
-  "entryApiVersion": 2
+  "entryApiVersion": 2,
+  "display": {
+    "locales": {
+      "zh_cn": {
+        "name": "主题切换",
+        "tagline": "浅色、深色、Patchbay 主题和强调色",
+        "description": "客户端主题插件：切换宿主的浅色、深色和 Patchbay 主题及强调色，并通过插件存储持久化偏好。",
+        "usage": "在聊天顶部打开主题快捷入口，或在常规设置中更改外观。"
+      },
+      "en_us": {
+        "name": "Theme Switcher",
+        "tagline": "Light, dark, Patchbay themes, and accents",
+        "description": "Client-side theme plugin that cycles host light, dark, and Patchbay themes with accent colors and persists the preference through plugin storage.",
+        "usage": "Open the theme shortcut in the chat toolbar or change the appearance in General settings."
+      }
+    },
+    "showSettings": true
+  }
 }

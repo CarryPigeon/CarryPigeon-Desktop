@@ -13,6 +13,7 @@ import type { Context } from "@/features/plugins/sdk";
 import { groupNoticeManifest } from "./manifest";
 import { bindContext, unbindContext } from "./host/bridge";
 import { createLogger } from "./shared/logger";
+import { translate } from "./i18n";
 import GroupNoticeBubble from "./components/GroupNoticeBubble.vue";
 import GroupNoticeHost from "./components/GroupNoticeHost.vue";
 
@@ -57,6 +58,7 @@ export function apply(ctx: Context): void {
   const action: ToolbarAction = {
     id: "group-notice.open",
     label: "",
+    ariaLabel: () => translate(ctx.server.lang, "group_notice_open"),
     icon: NoticeIcon,
     order: 61,
     onClick: (c) => openPanel(c),

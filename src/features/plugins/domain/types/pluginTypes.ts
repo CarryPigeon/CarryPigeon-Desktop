@@ -3,6 +3,8 @@
  * @description plugins｜领域类型：pluginTypes。
  */
 
+import type { AppLocale } from "@/shared/utils/locale";
+
 export type PluginSource = "server" | "repo";
 
 /**
@@ -42,11 +44,29 @@ export type PluginCatalogVersionEntry = {
 /**
  * 插件目录条目（用于插件中心列表展示）。
  */
+export type PluginDisplayLocale = {
+  name?: string;
+  tagline?: string;
+  description?: string;
+  usage?: string;
+};
+
+export type PluginDisplayMetadata = {
+  locales: Partial<Record<AppLocale, PluginDisplayLocale>>;
+  showSettings?: boolean;
+};
+
 export type PluginCatalogEntry = {
   pluginId: string;
   name: string;
   tagline: string;
   description: string;
+  /** 本地插件 manifest 提供的多语言展示元数据。 */
+  display?: PluginDisplayMetadata;
+  /** 当前语言用途说明的兼容投影（远程目录可为空）。 */
+  usage?: string;
+  /** 是否显示宿主通用“打开设置”链接。 */
+  showSettings?: boolean;
   homepage?: string;
   source: PluginSource;
   downloadUrl?: string;

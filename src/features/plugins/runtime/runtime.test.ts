@@ -47,7 +47,7 @@ function makeServer() {
     serverId: "srv",
     getCid: () => "c1",
     getUid: () => "u1",
-    lang: "en",
+    getLang: () => "en_us",
   });
 }
 

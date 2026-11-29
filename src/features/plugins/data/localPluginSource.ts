@@ -9,8 +9,9 @@
 
 import type { PluginCatalogEntry, PluginRuntimeEntry } from "@/features/plugins/domain/types/pluginTypes";
 import type { InstalledPluginState } from "@/features/plugins/domain/types/pluginTypes";
-import { MOCK_PLUGIN_CATALOG } from "@/shared/mock/mockPluginCatalog";
+import { mapDomainColorVar, mapPermission } from "./pluginCatalogMappers";
 import { normalizeServerKey } from "@/shared/serverKey";
+import { fetchLocalPluginDisplay } from "./localPluginManifest";
 
 /**
  * 本地插件源描述。
@@ -315,8 +316,8 @@ export function alignInstalledStateWithLocalSource(state: InstalledPluginState):
  * 列出本地源插件的目录条目（用于插件中心目录合并）。
  *
  * 说明：
- * - 仅返回当前启用的本地源插件；目录展示信息（名称/描述/权限）取自 mock catalog，
- *   版本与下载可用性以本地源注册表为准；
+ * - 仅返回当前启用的本地源插件；展示信息由异步 enrichLocalPluginCatalogEntries 从静态 manifest 读取，
+ *   此函数失败时只提供 pluginId 回退；版本与下载可用性以本地源注册表为准；
  * - 该合并让插件中心在 dev 与 release（非 mock）下都能看到自带插件。
  *
  * @returns 目录条目列表。
@@ -326,28 +327,36 @@ export function listLocalPluginCatalogEntries(): PluginCatalogEntry[] {
     .filter((id) => id in LOCAL_PLUGIN_SOURCES)
     .map((id) => {
       const def = LOCAL_PLUGIN_SOURCES[id];
-      const meta = MOCK_PLUGIN_CATALOG.find((p) => p.pluginId === id);
-      return {
+      const entry: PluginCatalogEntry = {
         pluginId: def.pluginId,
-        name: meta?.name ?? id,
-        tagline: meta?.tagline ?? "",
-        description: meta?.description ?? "",
-        homepage: meta?.homepage,
+        name: def.pluginId,
+        tagline: "",
+        description: "",
         source: "repo" as const,
-        downloadUrl: meta?.downloadUrl,
-        sha256: meta?.sha256 ?? "",
         required: false,
         versions: [def.version],
-        versionEntries: [
-          {
-            version: def.version,
-            source: "repo" as const,
-            downloadUrl: meta?.downloadUrl,
-            sha256: meta?.sha256 ?? "",
-          },
-        ],
-        providesDomains: meta?.providesDomains ?? [],
-        permissions: meta?.permissions ?? [],
+        versionEntries: [{ version: def.version, source: "repo" as const, sha256: "" }],
+        sha256: "",
+        providesDomains: def.providesDomains.map((domain) => ({
+          id: domain.domain,
+          label: domain.domain,
+          version: domain.domainVersion,
+          colorVar: mapDomainColorVar(domain.domain),
+        })),
+        permissions: def.permissions.map((key) => {
+          const permission = mapPermission(key);
+          if (["messages:read", "network:external", "secrets"].includes(key)) permission.risk = "high";
+          return permission;
+        }),
       };
+      return entry;
     });
+}
+
+/** 用静态 manifest 元数据异步丰富本地插件目录；失败时保留安全的 id 回退。 */
+export async function enrichLocalPluginCatalogEntries(entries: PluginCatalogEntry[]): Promise<PluginCatalogEntry[]> {
+  return Promise.all(entries.map(async (entry) => {
+    const display = await fetchLocalPluginDisplay(entry.pluginId);
+    return display ? { ...entry, display } : entry;
+  }));
 }

@@ -157,7 +157,7 @@ import {
   type ScopeMode,
   type ScopeTimeRange,
 } from "../domain/summarizeScope";
-import { t } from "../i18n";
+import { dateLocale, providerLabel, t } from "../i18n";
 import AppIcon from "@/shared/ui/AppIcon.vue";
 
 const logger = createLogger("AiSummaryHost");
@@ -310,7 +310,7 @@ const timeRangeLabel = computed(() => {
  * @returns 展示用时间。
  */
 function formatClock(ms: number): string {
-  return new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return new Date(ms).toLocaleTimeString(dateLocale(), { hour: "2-digit", minute: "2-digit", hour12: false });
 }
 
 /** 是否因超过单次上限被裁剪。 */
@@ -324,7 +324,7 @@ const sourceLabel = computed(() => {
   const s = source.value;
   if (!s) return "";
   if (s.kind === "client") {
-    return t("ai_summary_source_client", { provider: s.provider, model: s.model });
+    return t("ai_summary_source_client", { provider: providerLabel(s.provider), model: s.model });
   }
   return t("ai_summary_source_server");
 });
@@ -565,7 +565,7 @@ async function requestSummary(channelId: string, messages: readonly PluginChanne
       : reason === "unavailable" ? t("ai_summary_unavailable")
       : reason === "not-configured" ? t("ai_summary_client_required_missing")
       : reason === "incomplete-config" ? t("ai_summary_incomplete_config")
-      : reason === "api-key-missing" ? t("ai_summary_api_key_missing", { provider: prepared.provider ?? "" })
+      : reason === "api-key-missing" ? t("ai_summary_api_key_missing", { provider: providerLabel(prepared.provider ?? "") })
       : t("ai_summary_check_settings");
   } catch {
     if (version === requestVersion) errorText.value = t("ai_summary_unavailable");

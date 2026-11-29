@@ -9,5 +9,21 @@
   "providesDomains": [
     "markdown"
   ],
-  "entryApiVersion": 2
+  "entryApiVersion": 2,
+  "display": {
+    "locales": {
+      "zh_cn": {
+        "name": "Markdown 消息",
+        "tagline": "安全的 Markdown 编辑器和渲染器",
+        "description": "提供 markdown 消息域、文本编辑器和安全的无依赖 Markdown 渲染器。",
+        "usage": "启用后，在聊天编辑区的消息类型菜单中选择 Markdown。"
+      },
+      "en_us": {
+        "name": "Markdown Messages",
+        "tagline": "Safe Markdown composer and renderer",
+        "description": "Provides the markdown message domain with a textarea composer and a safe, dependency-free Markdown renderer.",
+        "usage": "After enabling it, select Markdown from the message type menu in the chat composer."
+      }
+    }
+  }
 }

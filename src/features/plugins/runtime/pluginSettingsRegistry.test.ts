@@ -3,7 +3,7 @@
  * @description 覆盖：注册/列表排序、同 id 替换与取消函数语义、非法输入拒绝、单插件上限、反注册与清空。
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Component } from "vue";
 import { createPluginSettingsRegistry, PLUGIN_SETTINGS_ITEM_LIMIT_PER_PLUGIN } from "./pluginSettingsRegistry";
 
@@ -48,6 +48,20 @@ describe("createPluginSettingsRegistry", () => {
     expect(item.keywords).toEqual(["后端", "backend"]);
     expect(item.order).toBe(0);
     expect(item.serverSocket).toBe("");
+  });
+
+  it("文案回调出错时保留有效标题，不影响其他设置项", () => {
+    const registry = createPluginSettingsRegistry();
+    const title = vi.fn(() => "初始标题");
+    const description = vi.fn(() => "初始说明");
+    registry.register("p", { id: "dynamic", title, description, component: componentOf("A") });
+    registry.register("p", { id: "fixed", title: "固定标题", component: componentOf("B") });
+
+    const fail = () => { throw new Error("Translation unavailable"); };
+    title.mockImplementation(fail);
+    description.mockImplementation(fail);
+    expect(registry.list().map((item) => item.title)).toEqual(["初始标题", "固定标题"]);
+    expect(registry.list()[0]?.description).toBeUndefined();
   });
 
   it("同 id 重复注册视为替换，旧取消函数不会误删新项", () => {

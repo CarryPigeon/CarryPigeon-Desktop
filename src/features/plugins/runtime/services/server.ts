@@ -11,12 +11,12 @@ export type ServerServiceOptions = {
   getCid(): string;
   /** 实时读取当前用户 id。 */
   getUid(): string;
-  /** 当前界面语言。 */
-  lang: string;
+  /** 实时读取当前界面语言。 */
+  getLang(): string;
 };
 
 /**
- * 创建服务器上下文服务（getCid / getUid 为实时读取）。
+ * 创建服务器上下文服务；频道、用户与界面语言均实时读取。
  */
 export function createServerService(options: ServerServiceOptions): PluginServerService {
   return {
@@ -24,6 +24,8 @@ export function createServerService(options: ServerServiceOptions): PluginServer
     serverId: options.serverId,
     getCid: () => options.getCid(),
     getUid: () => options.getUid(),
-    lang: options.lang,
+    get lang() {
+      return options.getLang();
+    },
   };
 }

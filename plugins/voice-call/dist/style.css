@@ -121,7 +121,7 @@
   text-transform: uppercase;
 }
 /* 样式：button-size mixin｜职责：四档尺寸 token，组件跨页统一按钮规格 */
-.cp-self-preview[data-v-24e87e4b] {
+.cp-self-preview[data-v-2bed6873] {
   position: relative;
   width: 160px;
   height: 120px;
@@ -129,12 +129,12 @@
   overflow: hidden;
   background: #1a1a2e;
 }
-.cp-self-preview video[data-v-24e87e4b] {
+.cp-self-preview video[data-v-2bed6873] {
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
-.cp-self-preview__placeholder[data-v-24e87e4b] {
+.cp-self-preview__placeholder[data-v-2bed6873] {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -143,7 +143,7 @@
   font-size: 12px;
 }
 /* 样式：button-size mixin｜职责：四档尺寸 token，组件跨页统一按钮规格 */
-.cp-remote-tile[data-v-342ebbaa] {
+.cp-remote-tile[data-v-6cfef0f5] {
   flex: 1;
   position: relative;
   border-radius: 8px;
@@ -151,12 +151,12 @@
   background: #1a1a2e;
   min-height: 200px;
 }
-.cp-remote-tile video[data-v-342ebbaa] {
+.cp-remote-tile video[data-v-6cfef0f5] {
   width: 100%;
   height: 100%;
   object-fit: contain;
 }
-.cp-remote-tile__placeholder[data-v-342ebbaa] {
+.cp-remote-tile__placeholder[data-v-6cfef0f5] {
   display: flex;
   align-items: center;
   justify-content: center;

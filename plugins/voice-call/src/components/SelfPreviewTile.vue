@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { t } from "../i18n";
+
 defineProps<{ stream?: MediaStream | null; muted?: boolean }>();
 </script>
 <template>
@@ -10,7 +12,7 @@ defineProps<{ stream?: MediaStream | null; muted?: boolean }>();
       muted
       playsinline
     />
-    <div v-else class="cp-self-preview__placeholder">Camera off</div>
+    <div v-else class="cp-self-preview__placeholder">{{ t("voice_call_camera_disabled") }}</div>
   </div>
 </template>
 <style scoped lang="scss">

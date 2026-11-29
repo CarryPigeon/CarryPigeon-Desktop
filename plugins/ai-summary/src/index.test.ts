@@ -5,7 +5,8 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Component } from "vue";
+import { ref, type Component } from "vue";
+import type { ToolbarAction } from "@/features/plugins/api-types";
 import type { Context } from "@/features/plugins/sdk";
 import { resetBackendPreferenceForTests } from "./host/backendPreference";
 import { resetProviderConfigForTests } from "./host/providerConfig";
@@ -19,8 +20,8 @@ import { apply } from "./index";
 
 type RegisteredSettingsItem = {
   id: string;
-  title: string;
-  description?: string;
+  title: string | (() => string);
+  description?: string | (() => string);
   keywords?: readonly string[];
   order?: number;
   component: Component;
@@ -29,8 +30,9 @@ type RegisteredSettingsItem = {
 type ContextStub = {
   ctx: Context;
   settingsItems: RegisteredSettingsItem[];
-  toolbarActions: unknown[];
+  toolbarActions: ToolbarAction[];
   storage: Map<string, unknown>;
+  setLanguage(lang: string): void;
   dispose(): void;
 };
 
@@ -43,7 +45,8 @@ type ContextStub = {
 function createPluginContext(options: { withSettingsItem?: boolean } = {}): ContextStub {
   const withSettingsItem = options.withSettingsItem !== false;
   const settingsItems: RegisteredSettingsItem[] = [];
-  const toolbarActions: unknown[] = [];
+  const toolbarActions: ToolbarAction[] = [];
+  const language = ref("zh_cn");
   const storage = new Map<string, unknown>();
   const disposeCallbacks: Array<() => void> = [];
   let overlayUnmounted = 0;
@@ -55,7 +58,7 @@ function createPluginContext(options: { withSettingsItem?: boolean } = {}): Cont
       },
       instance: null,
     }),
-    registerToolbarAction: (action: unknown) => {
+    registerToolbarAction: (action: ToolbarAction) => {
       toolbarActions.push(action);
       return () => {};
     },
@@ -68,7 +71,7 @@ function createPluginContext(options: { withSettingsItem?: boolean } = {}): Cont
   }
 
   const ctx = {
-    server: { lang: "zh_cn", getUid: () => "", getCid: () => "", serverSocket: "", serverId: "" },
+    server: { get lang() { return language.value; }, getUid: () => "", getCid: () => "", serverSocket: "", serverId: "" },
     storage: {
       async get(key: string) {
         return storage.get(key) ?? null;
@@ -89,6 +92,9 @@ function createPluginContext(options: { withSettingsItem?: boolean } = {}): Cont
     settingsItems,
     toolbarActions,
     storage,
+    setLanguage(lang) {
+      language.value = lang;
+    },
     dispose() {
       for (const cb of disposeCallbacks.splice(0)) cb();
       void overlayUnmounted;
@@ -112,24 +118,35 @@ describe("ai-summary 插件入口", () => {
   });
 
   it("注册工具栏入口与两组设置项（后端 + 自管 provider，含可搜索元数据）", () => {
-    const { ctx, settingsItems, toolbarActions } = createPluginContext();
+    const { ctx, settingsItems, toolbarActions, setLanguage } = createPluginContext();
 
     apply(ctx);
 
     expect(toolbarActions).toHaveLength(1);
+    expect(toolbarActions[0]?.label).toBe("");
+    const ariaLabel = toolbarActions[0]?.ariaLabel;
+    expect(typeof ariaLabel === "function" && ariaLabel()).toBe("生成 AI 摘要");
     expect(settingsItems).toHaveLength(2);
     const backend = settingsItems[0]!;
     expect(backend.id).toBe("backend");
-    expect(backend.title).toBe("AI 摘要后端");
+    expect(typeof backend.title === "function" && backend.title()).toBe("AI 摘要后端");
     expect(backend.order).toBe(10);
     expect(backend.component).toBeTruthy();
     expect(backend.keywords ?? []).toContain("后端");
     const provider = settingsItems[1]!;
     expect(provider.id).toBe("provider");
-    expect(provider.title).toBe("AI 服务提供方");
+    expect(typeof provider.title === "function" && provider.title()).toBe("AI 服务提供方");
     expect(provider.order).toBe(20);
     expect(provider.component).toBeTruthy();
     expect(provider.keywords ?? []).toContain("密钥");
+
+    for (const lang of ["en_us", "en", "en-US"]) {
+      setLanguage(lang);
+      expect(typeof ariaLabel === "function" && ariaLabel()).toBe("Open AI summary");
+      expect(typeof backend.title === "function" && backend.title()).toBe("AI summary backend");
+      expect(typeof provider.title === "function" && provider.title()).toBe("AI service provider");
+      expect(typeof provider.description === "function" && provider.description()).toMatch(/OpenAI-compatible/);
+    }
   });
 
   it("apply 时预载入已保存的后端档位", async () => {

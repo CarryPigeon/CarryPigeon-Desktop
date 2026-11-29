@@ -9,9 +9,12 @@
  *   （空白文本也会被 TDesign 当成文本槽，多出 8px 左边距，让按钮变宽且图标偏左）。
  */
 
-import { describe, expect, it } from "vitest";
-import { mount } from "@vue/test-utils";
-import { Comment, defineComponent, h, Text, type VNode } from "vue";
+import { describe, expect, it, vi } from "vitest";
+import { flushPromises, mount } from "@vue/test-utils";
+import { Comment, defineComponent, h, nextTick, Text, type VNode } from "vue";
+import { createI18n } from "vue-i18n";
+import type { ToolbarAction } from "@/features/plugins/api-types";
+import { toast } from "@/shared/utils/toast";
 import PluginToolbarSlot from "./PluginToolbarSlot.vue";
 import slotSource from "./PluginToolbarSlot.vue?raw";
 
@@ -54,22 +57,25 @@ const actions = [
 ];
 
 /** 挂载工具栏插槽。 */
-function mountSlot() {
-  return mount(PluginToolbarSlot, {
-    props: { actions, chatContext: { channelId: "c1" } },
-    global: { components: { "t-button": TButtonStub } },
+function mountSlot(slotActions: ToolbarAction[] = actions) {
+  const i18n = createI18n({
+    legacy: false,
+    locale: "zh_cn",
+    messages: {
+      zh_cn: { plugin_default_title: "插件", plugin_action_unavailable: "暂时无法执行「{action}」，请重试。" },
+      en_us: { plugin_default_title: "Plugin", plugin_action_unavailable: "Couldn't complete “{action}”. Try again." },
+    },
   });
+  const wrapper = mount(PluginToolbarSlot, {
+    props: { actions: slotActions, chatContext: { channelId: "c1" } },
+    global: { components: { "t-button": TButtonStub }, plugins: [i18n] },
+  });
+  return Object.assign(wrapper, { locale: i18n.global.locale });
 }
 
 /** 挂载只含图标入口的工具栏插槽。 */
-function mountIconOnlySlot(label = "") {
-  return mount(PluginToolbarSlot, {
-    props: {
-      actions: [{ id: "theme", label, icon: TestIcon, order: 1, onClick: () => {} }],
-      chatContext: { channelId: "c1" },
-    },
-    global: { components: { "t-button": TButtonStub } },
-  });
+function mountIconOnlySlot(label = "", ariaLabel?: ToolbarAction["ariaLabel"]) {
+  return mountSlot([{ id: "theme.cycle", label, ariaLabel, icon: TestIcon, order: 1, onClick: () => {} }]);
 }
 
 describe("PluginToolbarSlot", () => {
@@ -108,18 +114,56 @@ describe("PluginToolbarSlot", () => {
   });
 
   it("带标签入口保留文本槽与标签文案", () => {
-    const wrapper = mount(PluginToolbarSlot, {
-      props: {
-        actions: [{ id: "notice", label: " 公告 ", icon: TestIcon, order: 1, onClick: () => {} }],
-        chatContext: { channelId: "c1" },
-      },
-      global: { components: { "t-button": TButtonStub } },
-    });
+    const wrapper = mountSlot([
+      { id: "notice", label: " 公告 ", ariaLabel: " 查看群公告 ", icon: TestIcon, order: 1, onClick: () => {} },
+    ]);
     const button = wrapper.find("button");
     expect(button.classes()).toContain("stub-has-text");
     expect(button.classes()).not.toContain("plugin-toolbar-slot__btn--iconOnly");
     expect(button.text()).toBe("公告");
+    expect(button.attributes("aria-label")).toBe("查看群公告");
+    expect(button.attributes("title")).toBe("查看群公告");
     wrapper.unmount();
+  });
+
+  it("语言切换时重新读取插件名称且纯图标入口仍无文本", async () => {
+    const wrapper = mountIconOnlySlot();
+    const action = wrapper.props("actions")[0]!;
+    await wrapper.setProps({
+      actions: [{ ...action, ariaLabel: () => wrapper.locale.value === "en_us" ? "Change appearance" : "切换外观主题" }],
+    });
+    const button = wrapper.get("button");
+    expect(button.attributes("aria-label")).toBe("切换外观主题");
+    wrapper.locale.value = "en_us";
+    await nextTick();
+    expect(button.attributes("title")).toBe("Change appearance");
+    expect(button.attributes("aria-label")).toBe("Change appearance");
+    expect(button.text()).toBe("");
+    wrapper.unmount();
+  });
+
+  it("空白或失败的插件名称回退到可见文本或宿主通用文案", () => {
+    const wrapper = mountSlot([
+      { id: "voice-call.audio", label: "", ariaLabel: "  ", onClick() {} },
+      { id: "foreign", label: "公告", ariaLabel: () => { throw Error("translation failed"); }, onClick() {} },
+    ]);
+    expect(wrapper.findAll("button").map((button) => button.attributes("aria-label"))).toEqual(["插件", "公告"]);
+    wrapper.unmount();
+  });
+
+  it("点击失败时由宿主拼接插件提供的可访问名称", async () => {
+    const warning = vi.spyOn(toast, "warning").mockImplementation(() => {});
+    const wrapper = mountSlot([
+      { id: "foreign", label: "", ariaLabel: () => "打开面板", onClick: async () => { throw Error("failed"); } },
+    ]);
+    try {
+      await wrapper.get("button").trigger("click");
+      await flushPromises();
+      expect(warning).toHaveBeenCalledWith("暂时无法执行「打开面板」，请重试。");
+    } finally {
+      warning.mockRestore();
+      wrapper.unmount();
+    }
   });
 
   it("图标入口样式契约：32×32、内边距 0、与宿主图标按钮同规格", () => {
@@ -130,13 +174,7 @@ describe("PluginToolbarSlot", () => {
 
   it("点击入口透传当前聊天上下文", async () => {
     const calls: unknown[] = [];
-    const wrapper = mount(PluginToolbarSlot, {
-      props: {
-        actions: [{ id: "a", label: "", order: 1, onClick: (ctx: unknown) => calls.push(ctx) }],
-        chatContext: { channelId: "c1" },
-      },
-      global: { components: { "t-button": TButtonStub } },
-    });
+    const wrapper = mountSlot([{ id: "a", label: "", order: 1, onClick: (ctx) => calls.push(ctx) }]);
 
     await wrapper.find("button").trigger("click");
     expect(calls).toEqual([{ channelId: "c1" }]);

@@ -9,7 +9,7 @@
 import { h, defineComponent } from "vue";
 import { Icon, MessagePlugin } from "tdesign-vue-next";
 import { getCallEntry, type CallEntryKind } from "./shared/callFeedback";
-import { t } from "./i18n";
+import { translate } from "./i18n";
 import type { Component } from "vue";
 import type { PluginChatContext, ToolbarAction } from "@/features/plugins/api-types";
 import type { Context } from "@/features/plugins/sdk";
@@ -55,7 +55,7 @@ export function apply(ctx: Context): void {
   function startCall(kind: CallEntryKind, chatCtx?: PluginChatContext): void {
     const entry = getCallEntry(kind, chatCtx);
     if (entry.error) {
-      void MessagePlugin.warning(t(entry.error));
+      void MessagePlugin.warning(translate(ctx.server.lang, entry.error));
       return;
     }
     const host = overlayHandle.instance as {
@@ -65,7 +65,7 @@ export function apply(ctx: Context): void {
     } | null;
     if (!host) {
       logger.warn("voice_call_toolbar_host_missing", { kind });
-      void MessagePlugin.warning(t("voice_call_not_ready"));
+      void MessagePlugin.warning(translate(ctx.server.lang, "voice_call_not_ready"));
       return;
     }
     const { roomId, targetUserId } = entry;
@@ -78,6 +78,7 @@ export function apply(ctx: Context): void {
     {
       id: "voice-call.video",
       label: "",
+      ariaLabel: () => translate(ctx.server.lang, "voice_call_video_start"),
       icon: VideoCallIcon,
       order: 48,
       onClick: (c) => startCall("video", c),
@@ -85,6 +86,7 @@ export function apply(ctx: Context): void {
     {
       id: "voice-call.audio",
       label: "",
+      ariaLabel: () => translate(ctx.server.lang, "voice_call_start"),
       icon: AudioCallIcon,
       order: 49,
       onClick: (c) => startCall("audio", c),
@@ -92,6 +94,7 @@ export function apply(ctx: Context): void {
     {
       id: "voice-call.conference",
       label: "",
+      ariaLabel: () => translate(ctx.server.lang, "voice_call_conference"),
       icon: ConferenceIcon,
       order: 50,
       onClick: (c) => startCall("conference", c),

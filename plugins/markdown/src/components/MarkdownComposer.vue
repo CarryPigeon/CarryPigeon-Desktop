@@ -2,6 +2,7 @@
 // markdown 编辑器：textarea 编辑 + 预览切换，submit 事件携带与宿主契约一致的 payload。
 import { computed, nextTick, ref } from "vue";
 import { buildMarkdownComposerPayload, type MarkdownComposerPayload } from "../domain/markdownPayload";
+import { translate } from "../i18n";
 import MarkdownMessage from "./MarkdownMessage.vue";
 
 const draft = ref("");
@@ -10,9 +11,14 @@ const input = ref<HTMLTextAreaElement | null>(null);
 const submitting = ref(false);
 const composing = ref(false);
 const props = defineProps<{
+  readLanguage?: () => string;
   disabled?: boolean;
   replyToMid?: string;
 }>();
+
+function t(key: Parameters<typeof translate>[1], id?: string): string {
+  return translate(props.readLanguage?.(), key, id);
+}
 
 const emit = defineEmits<{
   (
@@ -76,14 +82,14 @@ function submit(): void {
         :disabled="disabled"
         @click="togglePreview"
       >
-        {{ previewing ? "继续编辑 / Edit" : "预览 / Preview" }}
+        {{ t(previewing ? "edit" : "preview") }}
       </button>
       <template v-if="!previewing">
-        <button type="button" class="cp-md-composer__toggle" :disabled="disabled || submitting" @click="insertFormat('**', '**')">加粗 / Bold</button>
-        <button type="button" class="cp-md-composer__toggle" :disabled="disabled || submitting" @click="insertFormat('*', '*')">斜体 / Italic</button>
-        <button type="button" class="cp-md-composer__toggle" :disabled="disabled || submitting" @click="insertFormat('`', '`')">代码 / Code</button>
+        <button type="button" class="cp-md-composer__toggle" :disabled="disabled || submitting" @click="insertFormat('**', '**')">{{ t("bold") }}</button>
+        <button type="button" class="cp-md-composer__toggle" :disabled="disabled || submitting" @click="insertFormat('*', '*')">{{ t("italic") }}</button>
+        <button type="button" class="cp-md-composer__toggle" :disabled="disabled || submitting" @click="insertFormat('`', '`')">{{ t("code") }}</button>
       </template>
-      <span v-if="replyToMid" class="cp-md-composer__reply">回复消息 {{ replyToMid }}</span>
+      <span v-if="replyToMid" class="cp-md-composer__reply">{{ t("reply", replyToMid) }}</span>
     </div>
 
     <!-- 编辑态：普通输入；Ctrl/Cmd+Enter 快捷发送，不阻断换行 -->
@@ -93,21 +99,21 @@ function submit(): void {
       v-model="draft"
       class="cp-md-composer__input"
       :disabled="disabled || submitting"
-      aria-label="Markdown"
+      :aria-label="t('input')"
       rows="4"
-      placeholder="支持 Markdown：# 标题、**加粗**、*斜体*、`代码`、```代码块```、列表、[链接](https://...)"
+      :placeholder="t('placeholder')"
       @compositionstart="composing = true"
       @compositionend="composing = false"
       @keydown="handleKeydown"
     />
     <div v-else class="cp-md-composer__preview">
       <MarkdownMessage v-if="previewText" :data="{ text: previewText }" />
-      <p v-else class="cp-md-paragraph cp-md-paragraph--empty">（暂无内容 / Nothing to preview）</p>
+      <p v-else class="cp-md-paragraph cp-md-paragraph--empty">{{ t("empty") }}</p>
     </div>
 
     <div class="cp-md-composer__actions">
       <button type="button" class="cp-md-composer__send" :disabled="!canSubmit" aria-keyshortcuts="Control+Enter Meta+Enter" @click="submit">
-        {{ submitting ? "发送中… / Sending…" : "发送 / Send (Ctrl/⌘ + Enter)" }}
+        {{ t(submitting ? "sending" : "send") }}
       </button>
     </div>
   </div>

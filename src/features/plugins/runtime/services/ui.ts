@@ -9,8 +9,8 @@
 import type { Context } from "@cordisjs/core";
 import type { Component } from "vue";
 import type {
-  PluginChatContext,
   PluginOverlayMountHandle,
+  PluginToolbarAction,
 } from "@/features/plugins/domain/types/pluginRuntimeTypes";
 import { isGuardDisposed, type RuntimeGuard } from "../guard";
 import { createLogger } from "@/shared/utils/logger";
@@ -25,13 +25,7 @@ export type PluginUiBridge = {
     component: Component,
     opts?: { zIndex?: number; props?: Record<string, unknown> },
   ): PluginOverlayMountHandle;
-  registerToolbarAction(action: {
-    id: string;
-    label: string;
-    icon?: Component;
-    order?: number;
-    onClick: (ctx: PluginChatContext) => void;
-  }): () => void;
+  registerToolbarAction(action: PluginToolbarAction): () => void;
 };
 
 /**

@@ -20,7 +20,7 @@
           data-testid="ai-provider-select"
         >
           <option v-for="preset in presets" :key="preset.id" :value="preset.id">
-            {{ preset.label }}
+            {{ t(`ai_provider_${preset.id}_label`) }}
           </option>
         </select>
       </div>
@@ -239,7 +239,7 @@ const message = ref<{ tone: "ok" | "error"; text: string } | null>(null);
 
 /** 当前预设（未知 id 由领域层回退到首个预设）。 */
 const preset = computed(() => getAiProviderPreset(config.value.providerId));
-const presetHint = computed(() => preset.value.hint);
+const presetHint = computed(() => t(`ai_provider_${preset.value.id}_hint`));
 const requiresApiKey = computed(() => preset.value.requiresApiKey);
 
 /** 目标是否解析成功（base URL + 模型名齐全）。 */

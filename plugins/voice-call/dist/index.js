@@ -1,23 +1,153 @@
-import { Fragment, Icon, Transition, computed, createBlock, createCommentVNode, createElementBlock, createElementVNode, createTextVNode, createVNode, defineComponent, h, normalizeClass, normalizeStyle, onMounted, onScopeDispose, onUnmounted, openBlock, readonly, ref, renderList, toDisplayString, unref, watch, withCtx, withModifiers } from "/vendor/vendor.mjs";
-var manifest_default = {
-	pluginId: "voice-call",
-	version: "0.1.0",
-	entry: "index.js",
-	permissions: [
-		"invoke",
-		"events",
-		"ui",
-		"storage"
-	],
-	providesDomains: ["call_record"],
-	entryApiVersion: 2,
-	ipcPrefixes: ["voice_call:"]
-};
+import { Fragment, Icon, MessagePlugin, Transition, computed, createBlock, createCommentVNode, createElementBlock, createElementVNode, createTextVNode, createVNode, defineComponent, h, normalizeClass, normalizeStyle, onMounted, onScopeDispose, onUnmounted, openBlock, readonly, ref, renderList, toDisplayString, unref, watch, withCtx, withModifiers } from "/vendor/vendor.mjs";
+//#region plugins/voice-call/src/shared/callFeedback.ts
+function getCallEntry(kind, context) {
+	const roomId = context?.channelId;
+	if (!roomId?.trim()) return { error: "voice_call_no_channel" };
+	const target = context?.targetUserId;
+	const targetUserId = target?.trim() ? target : void 0;
+	if (kind === "conference" && targetUserId) return { error: "voice_call_use_direct" };
+	if (kind !== "conference" && !targetUserId) return { error: "voice_call_no_target" };
+	return {
+		roomId,
+		targetUserId
+	};
+}
+function callFailureKey(error, medium = "audio") {
+	const name = error && typeof error === "object" && "name" in error ? error.name : void 0;
+	const message = error && typeof error === "object" && "message" in error ? String(error.message) : String(error);
+	if (name === "NotAllowedError" || name === "SecurityError" || /microphone_permission_denied|permission denied/i.test(message)) return `voice_call_${medium}_permission`;
+	if (medium === "camera" && [
+		"NotFoundError",
+		"NotReadableError",
+		"OverconstrainedError",
+		"AbortError"
+	].includes(String(name))) return "voice_call_camera_device";
+	if (/VOICE_CALL_AUDIO_PLAYBACK_FAILED/i.test(message)) return "voice_call_output_device_error";
+	if (/VOICE_CALL_AUDIO_CAPTURE_FAILED|VOICE_CALL_AUDIO_DEVICE_FAILED|audio_device_unavailable/i.test(message)) return "voice_call_audio_device_error";
+	if (medium === "camera" && /signaling|VOICE_CALL_PEER_CONNECTION_FAILED|VOICE_CALL_ICE_FAILED/i.test(message)) return "voice_call_video_failed";
+	if (/signaling|VOICE_CALL_PEER_CONNECTION_FAILED|VOICE_CALL_ICE_FAILED|WebRTC not initialized|sfu_connection_failed/i.test(message)) return "voice_call_connection_error";
+	return medium === "camera" ? "voice_call_video_failed" : medium === "screen" ? "voice_call_screen_failed" : "voice_call_operation_failed";
+}
 //#endregion
-//#region plugins/voice-call/src/manifest.ts
-var voiceCallManifest = manifest_default;
-manifest_default.pluginId;
-manifest_default.version;
+//#region plugins/voice-call/src/i18n/messages.ts
+var voiceCallMessages = {
+	zh_cn: {
+		"voice_call": "语音通话",
+		"voice_call_start": "发起语音通话",
+		"voice_call_conference": "发起多人会议",
+		"voice_call_dialing": "正在拨号...",
+		"voice_call_connecting": "正在连接...",
+		"voice_call_in_call": "通话中",
+		"voice_call_participants": "{count} 人",
+		"voice_call_participants_title": "参与者",
+		"voice_call_hangup": "挂断",
+		"voice_call_cancel": "取消",
+		"voice_call_mute": "静音",
+		"voice_call_unmute": "取消静音",
+		"voice_call_noise_off": "关闭降噪",
+		"voice_call_noise_on": "开启降噪",
+		"voice_call_answer": "接听",
+		"voice_call_reject": "拒接",
+		"voice_call_caller_invite": "{name} 邀请你语音通话",
+		"voice_call_ring_countdown": "响铃中 · 剩余 {secs} 秒",
+		"voice_call_initiator": "发起人",
+		"voice_call_duration": "时长",
+		"voice_call_status": "状态",
+		"voice_call_callback": "回拨",
+		"voice_call_duration_format": "{min} 分 {sec} 秒",
+		"voice_call_duration_seconds": "{sec} 秒",
+		"voice_call_status_missed": "未接听",
+		"voice_call_status_declined": "已拒绝",
+		"voice_call_status_cancelled": "已取消",
+		"voice_call_status_ended": "已结束",
+		"voice_call_unknown_user": "未知用户",
+		"voice_call_default_device": "默认设备",
+		"voice_call_input_device": "输入设备",
+		"voice_call_output_device": "输出设备",
+		"video_call": "视频通话",
+		"voice_call_video_start": "发起视频通话",
+		"voice_call_camera_disabled": "摄像头已关闭",
+		"voice_call_waiting_for_video": "正在等待视频…",
+		"voice_call_camera_on": "开启摄像头",
+		"voice_call_camera_off": "关闭摄像头",
+		"voice_call_screen_share_start": "共享屏幕",
+		"voice_call_screen_share_stop": "停止共享",
+		"voice_call_no_channel": "请先打开要通话的会话。",
+		"voice_call_no_target": "无法确认一对一通话对象，未拨号。若要发起多人会议，请使用会议入口。",
+		"voice_call_use_direct": "此会话已有一对一通话对象，请使用语音或视频入口。",
+		"voice_call_not_ready": "通话界面尚未就绪，请稍后重试。",
+		"voice_call_busy": "已有通话或正在处理通话，请结束后再拨打。",
+		"voice_call_audio_permission": "无法使用麦克风。请在系统隐私设置中允许应用访问麦克风，再重试。",
+		"voice_call_camera_permission": "无法使用摄像头。请检查摄像头权限；当前语音通话不会因此结束。",
+		"voice_call_screen_permission": "未开始共享。请在选择窗口时确认共享，并检查系统屏幕录制权限。",
+		"voice_call_camera_device": "无法打开摄像头。请连接设备或关闭正在使用它的应用；仍可继续语音通话。",
+		"voice_call_audio_device_error": "无法使用音频设备。请检查麦克风连接和权限，或切换设备后重试。",
+		"voice_call_output_device_error": "无法播放通话音频。请检查扬声器或耳机连接后重试。",
+		"voice_call_connection_error": "通话连接失败或已断开。请检查网络并确认已连接服务器，再重试。",
+		"voice_call_video_failed": "视频未能开启。你可以继续语音通话；检查摄像头和网络后再重试。",
+		"voice_call_screen_failed": "无法共享屏幕。请先确认视频连接就绪，再重试。",
+		"voice_call_operation_failed": "通话操作未完成。请检查网络及音频设备后重试。",
+		"voiceCall.start": "发起通话"
+	},
+	en_us: {
+		"voice_call": "Voice Call",
+		"voice_call_start": "Start Voice Call",
+		"voice_call_conference": "Start Conference",
+		"voice_call_dialing": "Dialing...",
+		"voice_call_connecting": "Connecting...",
+		"voice_call_in_call": "In Call",
+		"voice_call_participants": "{count} participants",
+		"voice_call_participants_title": "Participants",
+		"voice_call_hangup": "Hang Up",
+		"voice_call_cancel": "Cancel",
+		"voice_call_mute": "Mute",
+		"voice_call_unmute": "Unmute",
+		"voice_call_noise_off": "Disable Noise Suppression",
+		"voice_call_noise_on": "Enable Noise Suppression",
+		"voice_call_answer": "Accept",
+		"voice_call_reject": "Reject",
+		"voice_call_caller_invite": "{name} invites you to a voice call",
+		"voice_call_ring_countdown": "Ringing · {secs}s",
+		"voice_call_initiator": "Initiator",
+		"voice_call_duration": "Duration",
+		"voice_call_status": "Status",
+		"voice_call_callback": "Call Back",
+		"voice_call_duration_format": "{min}m {sec}s",
+		"voice_call_duration_seconds": "{sec}s",
+		"voice_call_status_missed": "Missed",
+		"voice_call_status_declined": "Declined",
+		"voice_call_status_cancelled": "Cancelled",
+		"voice_call_status_ended": "Ended",
+		"voice_call_unknown_user": "Unknown User",
+		"voice_call_default_device": "Default Device",
+		"voice_call_input_device": "Input device",
+		"voice_call_output_device": "Output device",
+		"video_call": "Video Call",
+		"voice_call_video_start": "Start a video call",
+		"voice_call_camera_disabled": "Camera off",
+		"voice_call_waiting_for_video": "Waiting for video…",
+		"voice_call_camera_on": "Camera On",
+		"voice_call_camera_off": "Camera Off",
+		"voice_call_screen_share_start": "Share Screen",
+		"voice_call_screen_share_stop": "Stop Sharing",
+		"voice_call_no_channel": "Open a conversation before starting a call.",
+		"voice_call_no_target": "No one-to-one call recipient is available. To start a group call, use the conference button.",
+		"voice_call_use_direct": "This conversation has a one-to-one recipient. Use the voice or video call button.",
+		"voice_call_not_ready": "The call interface isn't ready yet. Try again shortly.",
+		"voice_call_busy": "A call is in progress or being set up. End it before starting another.",
+		"voice_call_audio_permission": "Allow microphone access for the app in system privacy settings, then try again.",
+		"voice_call_camera_permission": "Check camera permissions in system privacy settings. You can continue the voice call.",
+		"voice_call_screen_permission": "Screen sharing did not start. Confirm sharing in the picker and check screen recording permissions.",
+		"voice_call_camera_device": "Couldn't open the camera. Connect a camera or close apps using it. You can continue the voice call.",
+		"voice_call_audio_device_error": "Couldn't use the audio device. Check the microphone connection and permissions or switch devices, then try again.",
+		"voice_call_output_device_error": "Couldn't play call audio. Check your speakers or headphones, then try again.",
+		"voice_call_connection_error": "The call couldn't connect or was disconnected. Check your network and server connection, then try again.",
+		"voice_call_video_failed": "Video couldn't start. You can continue the voice call; check your camera and network before trying again.",
+		"voice_call_screen_failed": "Couldn't share your screen. Make sure the video connection is ready, then try again.",
+		"voice_call_operation_failed": "The call action didn't finish. Check your network and audio devices, then try again.",
+		"voiceCall.start": "Start Call"
+	}
+};
 //#endregion
 //#region plugins/voice-call/src/host/bridge.ts
 var ctx = null;
@@ -43,6 +173,54 @@ function onVoiceCallEvent(event, handler) {
 	if (!c.ipc) throw new Error("host.ipc not available");
 	return c.ipc.onEvent(event, handler);
 }
+//#endregion
+//#region plugins/voice-call/src/i18n/index.ts
+/** 按指定语言查词，兼容旧宿主语言码与具名插值。 */
+function translate(lang, key, params) {
+	let str = voiceCallMessages[/^en(?:[-_]|$)/i.test(lang?.trim() ?? "") ? "en_us" : "zh_cn"]?.[key] ?? key;
+	if (params) for (const [k, v] of Object.entries(params)) str = str.replace(new RegExp(`\\{${k}\\}`, "g"), () => String(v));
+	return str;
+}
+function t(key, params) {
+	let lang;
+	try {
+		lang = getContext().server.lang;
+	} catch {}
+	return translate(lang, key, params);
+}
+var manifest_default = {
+	pluginId: "voice-call",
+	version: "0.1.0",
+	entry: "index.js",
+	permissions: [
+		"invoke",
+		"events",
+		"ui",
+		"storage"
+	],
+	providesDomains: ["call_record"],
+	entryApiVersion: 2,
+	ipcPrefixes: ["voice_call:"],
+	display: { "locales": {
+		"zh_cn": {
+			"name": "语音通话",
+			"tagline": "语音、视频和多人会议",
+			"description": "提供语音通话、视频通话、屏幕共享和多人会议入口，并将通话记录注册为消息域。",
+			"usage": "打开会话，在聊天顶部选择可用的通话动作。"
+		},
+		"en_us": {
+			"name": "Voice Call",
+			"tagline": "Voice, video, and conference calls",
+			"description": "Provides voice calls, video calls, screen sharing, and conference entry points, with call records registered as a message domain.",
+			"usage": "Open a conversation and select an available call action in the chat toolbar."
+		}
+	} }
+};
+//#endregion
+//#region plugins/voice-call/src/manifest.ts
+var voiceCallManifest = manifest_default;
+manifest_default.pluginId;
+manifest_default.version;
 //#endregion
 //#region plugins/voice-call/src/shared/logger.ts
 function createLogger(name) {
@@ -269,8 +447,34 @@ function useVoiceCall(options) {
 		ringtone.play();
 		startRingCountdown();
 	}
+	let resetHandle;
+	let endingCall = false;
+	function scheduleIdle(sessionId) {
+		clearTimeout(resetHandle);
+		resetHandle = setTimeout(() => {
+			if (callState.value !== "ended" || activeSession.value?.sessionId !== sessionId) return;
+			activeSession.value = null;
+			participants.value = [];
+			callState.value = "idle";
+		}, 500);
+	}
+	async function endCurrentCall(end, reason) {
+		const session = activeSession.value;
+		if (!session || endingCall || callState.value === "ended") return;
+		endingCall = true;
+		try {
+			await end(session.sessionId);
+			if (activeSession.value?.sessionId !== session.sessionId || activeSession.value.state === "ended") return;
+			syncState("ended", {
+				...session,
+				state: "ended"
+			}, reason);
+		} finally {
+			endingCall = false;
+		}
+	}
 	/** 外部状态变更同步（被动更新本地状态） */
-	function syncState(state, session) {
+	function syncState(state, session, reason = "remotely_ended") {
 		if (state === "ringing" && session) onIncomingCall(session);
 		else if (state === "ended" && session) {
 			callState.value = "ended";
@@ -283,12 +487,9 @@ function useVoiceCall(options) {
 				sessionId: session.sessionId,
 				kind: session.kind,
 				duration: duration.value,
-				disconnectReason: "remotely_ended"
+				disconnectReason: reason
 			};
-			setTimeout(() => {
-				callState.value = "idle";
-				activeSession.value = null;
-			}, 500);
+			scheduleIdle(session.sessionId);
 		} else if (session) {
 			callState.value = state;
 			activeSession.value = session;
@@ -300,75 +501,62 @@ function useVoiceCall(options) {
 			}
 		}
 	}
-	async function startDirectCall(targetUserId, roomIdOverride) {
-		callState.value = "dialing";
-		const session = await statePort.startCall("direct", roomIdOverride ?? roomId(), targetUserId);
-		activeSession.value = session;
-		startPoll();
-		ringtone.play();
-		startRingCountdown();
-		return session;
+	let placingCall = false;
+	function canStartCall() {
+		const storedState = statePort.getActiveSession()?.state;
+		return !placingCall && callState.value === "idle" && (!storedState || storedState === "ended" || storedState === "idle");
 	}
-	async function startConference(roomIdOverride) {
+	async function startOutgoing(kind, targetRoomId, targetUserId) {
+		if (!canStartCall()) return;
+		placingCall = true;
 		callState.value = "dialing";
-		const session = await statePort.startCall("conference", roomIdOverride ?? roomId());
-		activeSession.value = session;
-		startPoll();
-		ringtone.play();
-		startRingCountdown();
-		return session;
+		try {
+			const session = await statePort.startCall(kind, targetRoomId, targetUserId);
+			if (activeSession.value) return activeSession.value.sessionId === session.sessionId ? activeSession.value : void 0;
+			activeSession.value = session;
+			participants.value = session.participants;
+			callState.value = session.state;
+			startPoll();
+			if (session.state === "dialing") {
+				ringtone.play();
+				startRingCountdown();
+			}
+			return session;
+		} catch (error) {
+			if (callState.value === "dialing" && !activeSession.value) callState.value = "idle";
+			throw error;
+		} finally {
+			placingCall = false;
+		}
+	}
+	function startDirectCall(targetUserId, roomIdOverride) {
+		return startOutgoing("direct", roomIdOverride ?? roomId(), targetUserId);
+	}
+	function startConference(roomIdOverride) {
+		return startOutgoing("conference", roomIdOverride ?? roomId());
 	}
 	async function acceptCall() {
 		const session = activeSession.value;
-		if (!session) return;
+		if (!session || callState.value !== "ringing") return;
 		callState.value = "connecting";
-		await statePort.acceptCall(session.sessionId);
+		try {
+			await statePort.acceptCall(session.sessionId);
+		} catch (error) {
+			if (activeSession.value?.sessionId === session.sessionId && callState.value === "connecting") callState.value = "ringing";
+			throw error;
+		}
 		startPoll();
 		ringtone.stop();
 		stopRingCountdown();
 	}
-	async function rejectCall(reason) {
-		const session = activeSession.value;
-		if (!session) return;
-		callState.value = "ended";
-		await statePort.rejectCall(session.sessionId, reason);
-		stopTimer();
-		stopPoll();
-		ringtone.stop();
-		stopRingCountdown();
-		activeSummary.value = {
-			sessionId: session.sessionId,
-			kind: session.kind,
-			duration: duration.value,
-			disconnectReason: reason ?? "declined"
-		};
-		setTimeout(() => {
-			callState.value = "idle";
-			activeSession.value = null;
-		}, 500);
+	function rejectCall(reason) {
+		return endCurrentCall((id) => statePort.rejectCall(id, reason), reason ?? "declined");
 	}
 	async function hangup() {
 		await rejectCall("manual");
 	}
-	async function cancelCall() {
-		const session = activeSession.value;
-		if (!session) return;
-		callState.value = "ended";
-		await statePort.cancelCall(session.sessionId);
-		stopTimer();
-		stopPoll();
-		ringtone.stop();
-		stopRingCountdown();
-		activeSummary.value = {
-			sessionId: session.sessionId,
-			kind: session.kind,
-			duration: duration.value,
-			disconnectReason: "cancelled"
-		};
-		setTimeout(() => {
-			callState.value = "idle";
-			activeSession.value = null;
-		}, 500);
+	function cancelCall() {
+		return endCurrentCall((id) => statePort.cancelCall(id), "cancelled");
 	}
 	async function toggleMute() {
 		const session = activeSession.value;
@@ -469,24 +657,8 @@ function useVoiceCall(options) {
 		return session;
 	}
 	async function leaveConference() {
-		const session = activeSession.value;
-		if (!session || !statePort.leaveConference) return;
-		callState.value = "ended";
-		await statePort.leaveConference(session.sessionId);
-		stopTimer();
-		stopPoll();
-		ringtone.stop();
-		stopRingCountdown();
-		activeSummary.value = {
-			sessionId: session.sessionId,
-			kind: session.kind,
-			duration: duration.value,
-			disconnectReason: "left"
-		};
-		setTimeout(() => {
-			callState.value = "idle";
-			activeSession.value = null;
-		}, 500);
+		const leave = statePort.leaveConference;
+		if (leave) await endCurrentCall((id) => leave(id), "left");
 	}
 	const isConferenceHost = computed(() => activeSession.value?.kind === "conference" && activeSession.value?.initiator !== "");
 	watch(callState, (newVal) => {
@@ -497,6 +669,7 @@ function useVoiceCall(options) {
 		if (newVal === "ended") stopTimer();
 	});
 	onUnmounted(() => {
+		clearTimeout(resetHandle);
 		stopTimer();
 		stopPoll();
 		stopRingCountdown();
@@ -515,6 +688,7 @@ function useVoiceCall(options) {
 		ringRemainingSecs: readonly(ringRemainingSecs),
 		ringTimeoutMs,
 		connectSignaling,
+		canStartCall,
 		startDirectCall,
 		startConference,
 		acceptCall,
@@ -539,7 +713,7 @@ function useVoiceCall(options) {
 //#endregion
 //#region plugins/voice-call/src/composables/useVideoCall.ts
 var STUN_SERVERS = [{ urls: "stun:stun.l.google.com:19302" }];
-var logger$2 = createLogger("VideoCall");
+var logger$1 = createLogger("VideoCall");
 function useVideoCall(initialSessionId) {
 	const sessionId = ref(initialSessionId);
 	const localStream = ref();
@@ -570,31 +744,36 @@ function useVideoCall(initialSessionId) {
 		return pc;
 	}
 	async function startCall() {
-		let stream;
-		try {
-			stream = await navigator.mediaDevices.getUserMedia({
-				video: true,
-				audio: false
-			});
-			localStream.value = stream;
-		} catch (err) {
-			const msg = err instanceof Error ? err.message : String(err);
-			logger$2.error("Action: chat_voice_call_start_failed", { error: msg });
+		const sid = sessionId.value;
+		const stream = await navigator.mediaDevices.getUserMedia({
+			video: true,
+			audio: false
+		});
+		if (sid !== sessionId.value) {
+			stream.getTracks().forEach((track) => track.stop());
 			return;
 		}
-		const p = await ensurePC();
-		stream.getTracks().forEach((t) => p.addTrack(t, stream));
-		const offer = await p.createOffer();
-		await p.setLocalDescription(offer);
-		await invokeVoiceCall("voice_call:send_video_signaling", {
-			sessionId: sessionId.value,
-			signalType: "offer",
-			payload: {
-				sdp: offer.sdp,
-				type: offer.type,
-				candidates: []
-			}
-		});
+		localStream.value = stream;
+		try {
+			const p = await ensurePC();
+			stream.getTracks().forEach((track) => p.addTrack(track, stream));
+			const offer = await p.createOffer();
+			await p.setLocalDescription(offer);
+			if (sid !== sessionId.value) return;
+			await invokeVoiceCall("voice_call:send_video_signaling", {
+				sessionId: sid,
+				signalType: "offer",
+				payload: {
+					sdp: offer.sdp,
+					type: offer.type,
+					candidates: []
+				}
+			});
+		} catch (error) {
+			if (sid !== sessionId.value) return;
+			hangup();
+			throw error;
+		}
 	}
 	async function acceptCall(remoteOffer) {
 		let stream;
@@ -606,7 +785,7 @@ function useVideoCall(initialSessionId) {
 			localStream.value = stream;
 		} catch (err) {
 			const msg = err instanceof Error ? err.message : String(err);
-			logger$2.error("Action: chat_voice_call_accept_failed", { error: msg });
+			logger$1.error("Action: chat_voice_call_accept_failed", { error: msg });
 			return;
 		}
 		const p = await ensurePC();
@@ -673,19 +852,20 @@ function useVideoCall(initialSessionId) {
 		});
 	}
 	setupListener();
-	async function hangup() {
-		localStream.value?.getTracks().forEach((t) => t.stop());
+	function hangup() {
+		sessionId.value = "";
+		localStream.value?.getTracks().forEach((track) => track.stop());
+		localStream.value = void 0;
+		remoteStream.value = void 0;
 		pc?.close();
 		pc = null;
-		unlisten?.();
+		cameraEnabled.value = true;
 		connected.value = false;
 	}
-	function cleanup() {
-		localStream.value?.getTracks().forEach((t) => t.stop());
-		pc?.close();
+	onUnmounted(() => {
+		hangup();
 		unlisten?.();
-	}
-	onUnmounted(cleanup);
+	});
 	function getPeerConnection() {
 		return pc;
 	}
@@ -704,49 +884,76 @@ function useVideoCall(initialSessionId) {
 }
 //#endregion
 //#region plugins/voice-call/src/composables/useScreenShare.ts
-var logger$1 = createLogger("ScreenShare");
-function useScreenShare(sessionId) {
+function useScreenShare(getSessionId) {
 	const isSharing = ref(false);
 	let originalVideoTrack = null;
 	let pcRef = null;
 	function setPeerConnection(pc) {
 		pcRef = pc;
 	}
+	let sharedTrack;
+	let starting = false;
+	function cleanup() {
+		sharedTrack?.stop();
+		sharedTrack = void 0;
+		originalVideoTrack = null;
+		pcRef = null;
+		isSharing.value = false;
+	}
 	async function startScreenShare() {
-		if (!pcRef) return;
-		let displayStream;
+		const pc = pcRef;
+		const sessionId = getSessionId();
+		if (!pc || !sessionId || starting || isSharing.value) return;
+		starting = true;
 		try {
-			displayStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
-		} catch (err) {
-			const msg = err instanceof Error ? err.message : String(err);
-			logger$1.error("Action: chat_voice_call_screen_share_failed", { error: msg });
-			return;
+			const displayStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+			const [displayTrack] = displayStream.getVideoTracks();
+			const sender = pc.getSenders().find((s) => s.track?.kind === "video");
+			if (getSessionId() !== sessionId || pcRef !== pc || !sender || !displayTrack || pc.connectionState === "closed") {
+				displayStream.getTracks().forEach((track) => track.stop());
+				if (pcRef !== pc || getSessionId() !== sessionId) return;
+				throw new Error("Screen sharing requires an active video sender");
+			}
+			originalVideoTrack = sender.track;
+			sharedTrack = displayTrack;
+			try {
+				await sender.replaceTrack(displayTrack);
+				if (pcRef !== pc || getSessionId() !== sessionId) return;
+				await invokeVoiceCall("voice_call:send_video_signaling", {
+					sessionId,
+					signalType: "screen_share_on",
+					payload: {}
+				});
+				if (pcRef !== pc || getSessionId() !== sessionId) return;
+				isSharing.value = true;
+				displayTrack.onended = () => {
+					stopScreenShare().catch(() => {});
+				};
+			} catch (error) {
+				displayTrack.stop();
+				if (pcRef !== pc || getSessionId() !== sessionId) return;
+				await sender.replaceTrack(originalVideoTrack).catch(() => {});
+				sharedTrack = void 0;
+				originalVideoTrack = null;
+				throw error;
+			}
+		} finally {
+			starting = false;
 		}
-		const [displayTrack] = displayStream.getVideoTracks();
-		const sender = pcRef.getSenders().find((s) => s.track?.kind === "video");
-		if (!sender) {
-			displayTrack.stop();
-			return;
-		}
-		originalVideoTrack = sender.track;
-		await sender.replaceTrack(displayTrack);
-		displayTrack.onended = () => stopScreenShare();
-		isSharing.value = true;
-		await invokeVoiceCall("voice_call:send_video_signaling", {
-			sessionId,
-			signalType: "screen_share_on",
-			payload: {}
-		});
 	}
 	async function stopScreenShare() {
+		const sessionId = getSessionId();
 		if (!pcRef || !isSharing.value) return;
-		const sender = pcRef.getSenders().find((s) => s.track?.kind === "video");
-		if (sender && originalVideoTrack) {
-			await sender.replaceTrack(originalVideoTrack);
+		const sender = pcRef.getSenders().find((s) => s.track === sharedTrack);
+		isSharing.value = false;
+		try {
+			if (sender) await sender.replaceTrack(originalVideoTrack);
+		} finally {
+			sharedTrack?.stop();
+			sharedTrack = void 0;
 			originalVideoTrack = null;
 		}
-		isSharing.value = false;
-		await invokeVoiceCall("voice_call:send_video_signaling", {
+		if (sessionId && sessionId === getSessionId()) await invokeVoiceCall("voice_call:send_video_signaling", {
 			sessionId,
 			signalType: "screen_share_off",
 			payload: {}
@@ -756,108 +963,9 @@ function useScreenShare(sessionId) {
 		isSharing,
 		setPeerConnection,
 		startScreenShare,
-		stopScreenShare
+		stopScreenShare,
+		cleanup
 	};
-}
-//#endregion
-//#region plugins/voice-call/src/i18n/messages.ts
-var voiceCallMessages = {
-	zh_cn: {
-		"voice_call": "语音通话",
-		"voice_call_start": "发起语音通话",
-		"voice_call_conference": "发起多人会议",
-		"voice_call_dialing": "正在拨号...",
-		"voice_call_connecting": "正在连接...",
-		"voice_call_in_call": "通话中",
-		"voice_call_participants": "{count} 人",
-		"voice_call_participants_title": "参与者",
-		"voice_call_hangup": "挂断",
-		"voice_call_cancel": "取消",
-		"voice_call_mute": "静音",
-		"voice_call_unmute": "取消静音",
-		"voice_call_noise_off": "关闭降噪",
-		"voice_call_noise_on": "开启降噪",
-		"voice_call_answer": "接听",
-		"voice_call_reject": "拒接",
-		"voice_call_caller_invite": "{name} 邀请你语音通话",
-		"voice_call_ring_countdown": "响铃中 · 剩余 {secs} 秒",
-		"voice_call_initiator": "发起人",
-		"voice_call_duration": "时长",
-		"voice_call_status": "状态",
-		"voice_call_callback": "回拨",
-		"voice_call_duration_format": "{min} 分 {sec} 秒",
-		"voice_call_duration_seconds": "{sec} 秒",
-		"voice_call_status_missed": "未接听",
-		"voice_call_status_declined": "已拒绝",
-		"voice_call_status_cancelled": "已取消",
-		"voice_call_status_ended": "已结束",
-		"voice_call_unknown_user": "未知用户",
-		"voice_call_default_device": "默认设备",
-		"voice_call_input_device": "输入设备",
-		"voice_call_output_device": "输出设备",
-		"video_call": "视频通话",
-		"voice_call_camera_on": "开启摄像头",
-		"voice_call_camera_off": "关闭摄像头",
-		"voice_call_screen_share_start": "共享屏幕",
-		"voice_call_screen_share_stop": "停止共享",
-		"voiceCall.start": "发起通话"
-	},
-	en_us: {
-		"voice_call": "Voice Call",
-		"voice_call_start": "Start Voice Call",
-		"voice_call_conference": "Start Conference",
-		"voice_call_dialing": "Dialing...",
-		"voice_call_connecting": "Connecting...",
-		"voice_call_in_call": "In Call",
-		"voice_call_participants": "{count} participants",
-		"voice_call_participants_title": "Participants",
-		"voice_call_hangup": "Hang Up",
-		"voice_call_cancel": "Cancel",
-		"voice_call_mute": "Mute",
-		"voice_call_unmute": "Unmute",
-		"voice_call_noise_off": "Disable Noise Suppression",
-		"voice_call_noise_on": "Enable Noise Suppression",
-		"voice_call_answer": "Accept",
-		"voice_call_reject": "Reject",
-		"voice_call_caller_invite": "{name} invites you to a voice call",
-		"voice_call_ring_countdown": "Ringing · {secs}s",
-		"voice_call_initiator": "Initiator",
-		"voice_call_duration": "Duration",
-		"voice_call_status": "Status",
-		"voice_call_callback": "Call Back",
-		"voice_call_duration_format": "{min}m {sec}s",
-		"voice_call_duration_seconds": "{sec}s",
-		"voice_call_status_missed": "Missed",
-		"voice_call_status_declined": "Declined",
-		"voice_call_status_cancelled": "Cancelled",
-		"voice_call_status_ended": "Ended",
-		"voice_call_unknown_user": "Unknown User",
-		"voice_call_default_device": "Default Device",
-		"voice_call_input_device": "Input device",
-		"voice_call_output_device": "Output device",
-		"video_call": "Video Call",
-		"voice_call_camera_on": "Camera On",
-		"voice_call_camera_off": "Camera Off",
-		"voice_call_screen_share_start": "Share Screen",
-		"voice_call_screen_share_stop": "Stop Sharing",
-		"voiceCall.start": "Start Call"
-	}
-};
-//#endregion
-//#region plugins/voice-call/src/i18n/index.ts
-/**
-* 轻量 i18n 读取：根据已绑定宿主上下文的 lang 取对应字典。
-* 支持 {name} 形式的具名插值（与 vue-i18n 调用方式保持一致）。
-*/
-function t(key, params) {
-	let lang = "zh_cn";
-	try {
-		lang = getContext().server.lang || "zh_cn";
-	} catch {}
-	const messages = voiceCallMessages;
-	let str = (messages[lang] ?? messages.zh_cn)[key] ?? key;
-	if (params) for (const [k, v] of Object.entries(params)) str = str.replace(new RegExp(`\\{${k}\\}`, "g"), String(v));
-	return str;
 }
 //#endregion
 //#region src/shared/ui/icons/lucide-sprite.ts
@@ -1157,10 +1265,10 @@ var SelfPreviewTile_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/*
 				autoplay: "",
 				muted: "",
 				playsinline: ""
-			}, null, 8, _hoisted_2$3)) : (openBlock(), createElementBlock("div", _hoisted_3$3, "Camera off"))]);
+			}, null, 8, _hoisted_2$3)) : (openBlock(), createElementBlock("div", _hoisted_3$3, toDisplayString(unref(t)("voice_call_camera_disabled")), 1))]);
 		};
 	}
-}), [["__scopeId", "data-v-24e87e4b"]]);
+}), [["__scopeId", "data-v-2bed6873"]]);
 //#endregion
 //#region plugins/voice-call/src/components/RemoteVideoTile.vue?vue&type=script&setup=true&lang.ts
 var _hoisted_1$4 = { class: "cp-remote-tile" };
@@ -1181,10 +1289,10 @@ var RemoteVideoTile_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/*
 				srcObject: __props.stream,
 				autoplay: "",
 				playsinline: ""
-			}, null, 8, _hoisted_2$2)) : (openBlock(), createElementBlock("div", _hoisted_3$2, "Waiting for video..."))]);
+			}, null, 8, _hoisted_2$2)) : (openBlock(), createElementBlock("div", _hoisted_3$2, toDisplayString(unref(t)("voice_call_waiting_for_video")), 1))]);
 		};
 	}
-}), [["__scopeId", "data-v-342ebbaa"]]);
+}), [["__scopeId", "data-v-6cfef0f5"]]);
 //#endregion
 //#region plugins/voice-call/src/components/VideoGrid.vue?vue&type=script&setup=true&lang.ts
 var _hoisted_1$3 = { class: "cp-video-grid" };
@@ -1435,6 +1543,34 @@ computed(() => resolveState().outputDevices.value);
 computed(() => resolveState().activeSummary.value);
 //#endregion
 //#region plugins/voice-call/src/composables/createVoiceCallStatePort.ts
+function fromNativeSession(session) {
+	return {
+		sessionId: session.session_id,
+		kind: session.call_kind,
+		state: session.state,
+		initiator: session.initiator,
+		participants: session.participants.map((p) => ({
+			userId: p.user_id,
+			displayName: p.display_name,
+			isMuted: p.is_muted,
+			isSpeaking: p.is_speaking,
+			audioLevel: p.audio_level,
+			joinedAt: p.joined_at
+		})),
+		roomId: session.room_id,
+		startedAt: session.started_at,
+		endedAt: session.ended_at,
+		mediaSettings: {
+			inputDeviceId: session.media_settings.input_device_id,
+			outputDeviceId: session.media_settings.output_device_id,
+			noiseSuppression: session.media_settings.noise_suppression,
+			echoCancellation: session.media_settings.echo_cancellation
+		}
+	};
+}
+async function invokeSession(command, args) {
+	return fromNativeSession(await invokeVoiceCall(command, args));
+}
 function createVoiceCallStatePort() {
 	return {
 		async connectSignaling(wsUrl, accessToken, userId, displayName) {
@@ -1446,12 +1582,15 @@ function createVoiceCallStatePort() {
 			});
 		},
 		async startCall(kind, roomId, targetUserId) {
-			if (kind === "direct" && targetUserId) return invokeVoiceCall("voice_call:start_direct_call", {
-				sessionId: `call-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-				targetUserId,
-				roomId
-			});
-			return invokeVoiceCall("voice_call:start_conference", {
+			if (kind === "direct") {
+				if (!targetUserId?.trim()) throw new Error("Direct call requires a target user");
+				return invokeSession("voice_call:start_direct_call", {
+					sessionId: `call-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+					targetUserId,
+					roomId
+				});
+			}
+			return invokeSession("voice_call:start_conference", {
 				sessionId: `conf-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
 				roomId
 			});
@@ -1501,7 +1640,7 @@ function createVoiceCallStatePort() {
 			}
 		},
 		async joinConference(sessionId, initiatorId) {
-			return invokeVoiceCall("voice_call:join_conference", {
+			return invokeSession("voice_call:join_conference", {
 				sessionId,
 				initiatorId: initiatorId ?? null
 			});
@@ -1545,13 +1684,13 @@ var VoiceCallHost_default = /* @__PURE__ */ defineComponent({
 		}
 		const props = __props;
 		const emit = __emit;
-		const { callState, activeSession, participants, duration, isMuted, isNoiseSuppressionOn, inputDevices, outputDevices, ringRemainingSecs, startDirectCall, startConference, acceptCall, rejectCall, hangup, cancelCall, toggleMute, toggleNoiseSuppression, selectInputDevice, selectOutputDevice, initDevices, refreshDevices, joinConference, leaveConference, beginListening, onIncomingCall, syncState } = useVoiceCall({
+		const { callState, activeSession, participants, duration, isMuted, isNoiseSuppressionOn, inputDevices, outputDevices, ringRemainingSecs, canStartCall, startDirectCall, startConference, acceptCall, rejectCall, hangup, cancelCall, toggleMute, toggleNoiseSuppression, selectInputDevice, selectOutputDevice, initDevices, refreshDevices, joinConference, leaveConference, beginListening, onIncomingCall, syncState } = useVoiceCall({
 			statePort: createVoiceCallStatePort(),
 			roomId: () => props.roomId,
 			userId: () => getCurrentUserId()
 		});
 		const videoCall = useVideoCall("");
-		const screenShare = useScreenShare("");
+		const screenShare = useScreenShare(() => activeSession.value?.sessionId ?? "");
 		watch(() => activeSession.value?.sessionId, (sid) => {
 			if (sid) videoCall.setSessionId(sid);
 		});
@@ -1572,32 +1711,45 @@ var VoiceCallHost_default = /* @__PURE__ */ defineComponent({
 			if (sessionDevice && outputDevices.value.some((d) => d.deviceId === sessionDevice)) return sessionDevice;
 			return outputDevices.value.find((d) => d.isDefault)?.deviceId ?? outputDevices.value[0]?.deviceId ?? null;
 		});
+		async function runCallAction(action, medium = "audio") {
+			try {
+				return await action();
+			} catch (error) {
+				const key = callFailureKey(error, medium);
+				logger.warn("voice_call_action_failed", { key });
+				MessagePlugin.error(t(key));
+			}
+		}
 		function handleAccept() {
-			acceptCall();
+			runCallAction(acceptCall);
 		}
 		function handleReject() {
-			rejectCall("declined");
+			runCallAction(() => rejectCall("declined"));
 		}
 		function handleHangup() {
-			if (callState.value === "dialing" || callState.value === "connecting") cancelCall();
-			else if (isConference.value) leaveConference();
-			else hangup();
+			if (isConference.value) runCallAction(leaveConference);
+			else if (callState.value === "dialing" || callState.value === "connecting") runCallAction(cancelCall);
+			else runCallAction(hangup);
 		}
 		function handleToggleCamera() {
-			videoCall.toggleCamera();
+			runCallAction(videoCall.toggleCamera, "camera");
 		}
 		function handleToggleScreenShare() {
-			if (screenShare.isSharing.value) screenShare.stopScreenShare();
+			if (screenShare.isSharing.value) runCallAction(screenShare.stopScreenShare, "screen");
 			else {
 				const pc = videoCall.getPeerConnection();
 				if (pc) {
 					screenShare.setPeerConnection(pc);
-					screenShare.startScreenShare();
-				} else logger.warn("Action: chat_voice_call_screen_share_blocked", { reason: "no_peer_connection" });
+					runCallAction(screenShare.startScreenShare, "screen");
+				} else MessagePlugin.warning(t("voice_call_screen_failed"));
 			}
 		}
 		const memberAvatarMap = ref(/* @__PURE__ */ new Map());
 		watch(callState, (s, prev) => {
+			if (s === "ended") {
+				screenShare.cleanup();
+				videoCall.hangup();
+			}
 			if (s !== prev) emit("stateChange", s);
 		});
 		watch(callState, async (s) => {
@@ -1646,12 +1798,19 @@ var VoiceCallHost_default = /* @__PURE__ */ defineComponent({
 			try {
 				unlistenIncoming = onVoiceCallEvent("voice_call:incoming", (w) => {
 					const session = {
-						sessionId: w.session_id,
-						kind: w.call_kind || "direct",
+						sessionId: w.sessionId,
+						kind: w.callKind,
 						state: "ringing",
-						initiator: w.from_user_id,
-						participants: [],
-						roomId: w.room_id,
+						initiator: w.fromUserId,
+						participants: [{
+							userId: w.fromUserId,
+							displayName: w.fromDisplayName,
+							isMuted: false,
+							isSpeaking: false,
+							audioLevel: 0,
+							joinedAt: null
+						}],
+						roomId: w.roomId,
 						startedAt: w.timestamp,
 						endedAt: null,
 						mediaSettings: {
@@ -1667,10 +1826,13 @@ var VoiceCallHost_default = /* @__PURE__ */ defineComponent({
 			try {
 				unlistenStateChange = onVoiceCallEvent("voice_call:state_change", (s) => {
 					const session = activeSession.value;
-					if (session && session.sessionId === s.session_id) syncState(s.new_state, {
-						...session,
-						state: s.new_state
-					});
+					if (session && session.sessionId === s.sessionId) {
+						if (s.newState === "ended" && s.reason === "signaling_disconnected") MessagePlugin.error(t("voice_call_connection_error"));
+						syncState(s.newState, {
+							...session,
+							state: s.newState
+						}, s.reason ?? void 0);
+					}
 				});
 			} catch {}
 		});
@@ -1678,22 +1840,36 @@ var VoiceCallHost_default = /* @__PURE__ */ defineComponent({
 			unlistenIncoming?.();
 			unlistenStateChange?.();
 			stopDevicePoll();
-			if (screenShare.isSharing.value) screenShare.stopScreenShare();
+			screenShare.cleanup();
 			videoCall.hangup();
 		});
+		function checkCallAvailability() {
+			if (canStartCall()) return true;
+			MessagePlugin.warning(t("voice_call_busy"));
+			return false;
+		}
 		function startCall(targetUserId, roomId) {
-			const uid = targetUserId || props.targetUserId || "";
-			return startDirectCall(uid, roomId);
+			const uid = targetUserId || props.targetUserId;
+			if (!uid?.trim()) {
+				MessagePlugin.warning(t("voice_call_no_target"));
+				return;
+			}
+			if (!checkCallAvailability()) return;
+			return runCallAction(() => startDirectCall(uid, roomId));
 		}
 		async function startVideoCall(targetUserId, roomId) {
-			const uid = targetUserId || props.targetUserId || "";
-			await startDirectCall(uid, roomId);
-			setTimeout(() => {
-				videoCall.startCall();
-			}, 1e3);
+			const session = await startCall(targetUserId, roomId);
+			if (!session || activeSession.value?.sessionId !== session.sessionId || ![
+				"dialing",
+				"connecting",
+				"active"
+			].includes(callState.value)) return;
+			videoCall.setSessionId(session.sessionId);
+			await runCallAction(videoCall.startCall, "camera");
 		}
 		function startConferenceCall(roomId) {
-			return startConference(roomId);
+			if (!checkCallAvailability()) return;
+			return runCallAction(() => startConference(roomId));
 		}
 		__expose({
 			callState,
@@ -1730,10 +1906,10 @@ var VoiceCallHost_default = /* @__PURE__ */ defineComponent({
 				"remote-stream": unref(videoCall).remoteStream.value,
 				"camera-enabled": unref(videoCall).cameraEnabled.value,
 				"is-sharing": unref(screenShare).isSharing.value,
-				onToggleMute: unref(toggleMute),
-				onToggleNoiseSuppression: unref(toggleNoiseSuppression),
-				onSelectInputDevice: unref(selectInputDevice),
-				onSelectOutputDevice: unref(selectOutputDevice),
+				onToggleMute: _cache[0] || (_cache[0] = ($event) => runCallAction(unref(toggleMute))),
+				onToggleNoiseSuppression: _cache[1] || (_cache[1] = ($event) => runCallAction(unref(toggleNoiseSuppression))),
+				onSelectInputDevice: _cache[2] || (_cache[2] = ($event) => runCallAction(() => unref(selectInputDevice)($event))),
+				onSelectOutputDevice: _cache[3] || (_cache[3] = ($event) => runCallAction(() => unref(selectOutputDevice)($event))),
 				onToggleCamera: handleToggleCamera,
 				onToggleScreenShare: handleToggleScreenShare,
 				onHangup: handleHangup
@@ -1752,11 +1928,7 @@ var VoiceCallHost_default = /* @__PURE__ */ defineComponent({
 				"local-stream",
 				"remote-stream",
 				"camera-enabled",
-				"is-sharing",
-				"onToggleMute",
-				"onToggleNoiseSuppression",
-				"onSelectInputDevice",
-				"onSelectOutputDevice"
+				"is-sharing"
 			])]);
 		};
 	}
@@ -1890,25 +2062,27 @@ function apply(ctx) {
 		instance: null
 	};
 	function startCall(kind, chatCtx) {
+		const entry = getCallEntry(kind, chatCtx);
+		if (entry.error) {
+			MessagePlugin.warning(translate(ctx.server.lang, entry.error));
+			return;
+		}
 		const host = overlayHandle.instance;
 		if (!host) {
 			logger.warn("voice_call_toolbar_host_missing", { kind });
+			MessagePlugin.warning(translate(ctx.server.lang, "voice_call_not_ready"));
 			return;
 		}
-		const roomId = chatCtx?.channelId ?? "";
-		if (!roomId) {
-			logger.warn("voice_call_toolbar_no_channel", { kind });
-			return;
-		}
-		const targetUserId = chatCtx?.targetUserId;
-		if (kind === "video") host.startVideoCall?.(targetUserId, roomId);
-		else if (kind === "audio") host.startDirectCall?.(targetUserId, roomId);
-		else host.startConference?.(roomId);
+		const { roomId, targetUserId } = entry;
+		if (kind === "video") host.startVideoCall(targetUserId, roomId);
+		else if (kind === "audio") host.startDirectCall(targetUserId, roomId);
+		else host.startConference(roomId);
 	}
 	const actions = [
 		{
 			id: "voice-call.video",
 			label: "",
+			ariaLabel: () => translate(ctx.server.lang, "voice_call_video_start"),
 			icon: VideoCallIcon,
 			order: 48,
 			onClick: (c) => startCall("video", c)
@@ -1916,6 +2090,7 @@ function apply(ctx) {
 		{
 			id: "voice-call.audio",
 			label: "",
+			ariaLabel: () => translate(ctx.server.lang, "voice_call_start"),
 			icon: AudioCallIcon,
 			order: 49,
 			onClick: (c) => startCall("audio", c)
@@ -1923,6 +2098,7 @@ function apply(ctx) {
 		{
 			id: "voice-call.conference",
 			label: "",
+			ariaLabel: () => translate(ctx.server.lang, "voice_call_conference"),
 			icon: ConferenceIcon,
 			order: 50,
 			onClick: (c) => startCall("conference", c)

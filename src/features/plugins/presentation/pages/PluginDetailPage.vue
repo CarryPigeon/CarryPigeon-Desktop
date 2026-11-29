@@ -33,15 +33,6 @@ function computePluginId(): string {
 
 const pluginId = computed(computePluginId);
 
-const usageKeys: ReadonlyMap<string, string> = new Map([
-  ["markdown", "module_usage_markdown"],
-  ["group-notice", "module_usage_group_notice"],
-  ["voice-call", "module_usage_voice_call"],
-  ["ai-summary", "module_usage_ai_summary"],
-  ["theme", "module_usage_theme"],
-]);
-const usageKey = computed(() => usageKeys.get(pluginId.value));
-
 const { socket: serverSocket, serverInfoStore, serverId, refreshServerInfo } = usePluginsServerWorkspace();
 const requiredPluginsDeclared = computed(() => serverInfoStore.value.info.value?.requiredPlugins ?? null);
 const { catalogStore, installStore, refreshCatalog, refreshInstalled } = createPluginContext({ socket: serverSocket, requiredPluginsDeclared });
@@ -56,6 +47,8 @@ function computePlugin(): PluginCatalogViewEntry | null {
 }
 
 const plugin = computed(computePlugin);
+const usageText = computed(() => String(plugin.value?.usage ?? "").trim());
+const showSettings = computed(() => Boolean(plugin.value?.showSettings));
 
 /**
  * 获取当前插件的已安装状态。
@@ -186,10 +179,10 @@ onMounted(handleMounted);
           <div class="cp-plugin-detail__v">{{ plugin.description }}</div>
         </div>
 
-        <div v-if="usageKey" class="cp-plugin-detail__card">
+        <div v-if="usageText" class="cp-plugin-detail__card">
           <div class="cp-plugin-detail__k">{{ t("module_usage_heading") }}</div>
-          <div class="cp-plugin-detail__v">{{ t(usageKey) }}</div>
-          <RouterLink v-if="pluginId === 'ai-summary' || pluginId === 'theme'" :to="{ name: 'settings' }">
+          <div class="cp-plugin-detail__v">{{ usageText }}</div>
+          <RouterLink v-if="showSettings" :to="{ name: 'settings' }">
             {{ t("module_usage_open_settings") }}
           </RouterLink>
         </div>

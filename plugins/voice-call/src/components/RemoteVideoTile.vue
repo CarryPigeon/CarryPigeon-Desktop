@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { t } from "../i18n";
+
 defineProps<{ stream?: MediaStream | null }>();
 </script>
 <template>
@@ -9,7 +11,7 @@ defineProps<{ stream?: MediaStream | null }>();
       autoplay
       playsinline
     />
-    <div v-else class="cp-remote-tile__placeholder">Waiting for video...</div>
+    <div v-else class="cp-remote-tile__placeholder">{{ t("voice_call_waiting_for_video") }}</div>
   </div>
 </template>
 <style scoped lang="scss">

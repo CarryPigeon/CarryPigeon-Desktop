@@ -24,6 +24,21 @@ export type PluginChatContext = {
   targetUserId?: string;
 };
 
+/** 插件在聊天工具栏注册的动作。 */
+export type PluginToolbarAction = {
+  /** 用于去重与反注册。 */
+  id: string;
+  /** 可见标签；纯图标按钮传空字符串。 */
+  label: string;
+  /** 独立的可访问名称与提示；回调在渲染时读取当前语言。 */
+  ariaLabel?: string | (() => string);
+  icon?: Component;
+  /** 越小越靠前，缺省按 0 处理。 */
+  order?: number;
+  /** 点击时由宿主注入当前聊天上下文。 */
+  onClick: (ctx: PluginChatContext) => void;
+};
+
 /**
  * `host.mountOverlay` 的返回值句柄。
  *
@@ -202,10 +217,10 @@ export type PluginRuntimeContract = {
 export type PluginSettingsItemInput = {
   /** 插件内唯一的设置项 id（锚点稳定标识，重复注册视为替换）。 */
   id: string;
-  /** 设置项标题（必填，非空）。 */
-  title: string;
-  /** 补充说明（可选，参与搜索）。 */
-  description?: string;
+  /** 设置项标题（必填，非空）；可传入读取界面语言的回调。 */
+  title: string | (() => string);
+  /** 补充说明（可选，参与搜索）；可传入读取界面语言的回调。 */
+  description?: string | (() => string);
   /** 追加搜索关键词（可选；建议同时给出中英文同义词）。 */
   keywords?: readonly string[];
   /** 展示顺序，越小越靠前；缺省按 0 处理。 */
@@ -217,7 +232,9 @@ export type PluginSettingsItemInput = {
 /**
  * 插件设置项注册表中的记录（宿主注入来源信息）。
  */
-export type PluginSettingsContribution = Omit<PluginSettingsItemInput, "keywords" | "order"> & {
+export type PluginSettingsContribution = Omit<PluginSettingsItemInput, "keywords" | "order" | "title" | "description"> & {
+  readonly title: string;
+  readonly description?: string;
   /** 规范化后的关键词（trim + 去空 + 去重）。 */
   readonly keywords: readonly string[];
   /** 规范化后的排序值（非有限数按 0 处理）。 */
@@ -294,12 +311,6 @@ export type PluginContext = {
     /** 挂载全局浮层组件，返回卸载函数与组件实例句柄 */
     mountOverlay?: (component: Component, opts?: { zIndex?: number; props?: Record<string, unknown> }) => PluginOverlayMountHandle;
     /** 注册聊天头部/工具栏入口，返回注销函数 */
-    registerToolbarAction?: (action: {
-      id: string;
-      label: string;
-      icon?: Component;
-      order?: number;
-      onClick: (ctx: PluginChatContext) => void;
-    }) => () => void;
+    registerToolbarAction?: (action: PluginToolbarAction) => () => void;
   };
 };

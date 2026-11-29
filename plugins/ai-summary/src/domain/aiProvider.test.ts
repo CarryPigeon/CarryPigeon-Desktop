@@ -31,7 +31,8 @@ describe("AI_PROVIDER_PRESETS", () => {
       expect(preset.label.length).toBeGreaterThan(0);
       expect(typeof preset.requiresApiKey).toBe("boolean");
       expect(typeof preset.local).toBe("boolean");
-      expect(typeof preset.hint).toBe("string");
+      expect(typeof preset.baseUrl).toBe("string");
+      expect(typeof preset.model).toBe("string");
     }
   });
 });

@@ -14,5 +14,21 @@
   "entryApiVersion": 2,
   "ipcPrefixes": [
     "voice_call:"
-  ]
+  ],
+  "display": {
+    "locales": {
+      "zh_cn": {
+        "name": "语音通话",
+        "tagline": "语音、视频和多人会议",
+        "description": "提供语音通话、视频通话、屏幕共享和多人会议入口，并将通话记录注册为消息域。",
+        "usage": "打开会话，在聊天顶部选择可用的通话动作。"
+      },
+      "en_us": {
+        "name": "Voice Call",
+        "tagline": "Voice, video, and conference calls",
+        "description": "Provides voice calls, video calls, screen sharing, and conference entry points, with call records registered as a message domain.",
+        "usage": "Open a conversation and select an available call action in the chat toolbar."
+      }
+    }
+  }
 }

@@ -7,6 +7,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_ENABLED_PLUGIN_IDS } from "@/features/plugins/data/localPluginSource";
+import { getAppLocale, setStoredLocale } from "@/shared/utils/locale";
 
 const { listCatalogMock } = vi.hoisted(() => ({ listCatalogMock: vi.fn() }));
 
@@ -50,6 +51,39 @@ describe("pluginCatalogStore", () => {
     for (const entry of store.catalog.value) {
       expect(entry.versions.length).toBeGreaterThan(0);
       expect(entry.versionEntries.length).toBe(entry.versions.length);
+    }
+  });
+
+  it("离线时读取自带插件清单，切换语言后目录和索引同步更新", async () => {
+    const locale = getAppLocale();
+    setStoredLocale("zh_cn");
+    vi.stubEnv("VITE_USE_LOCAL_PLUGINS", "markdown");
+    const fetchManifest = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        pluginId: "markdown",
+        display: { locales: {
+          zh_cn: { name: "Markdown 消息", usage: "从编辑区打开" },
+          en_us: { name: "Markdown messages", usage: "Open from the composer" },
+        } },
+      }),
+    });
+    vi.stubGlobal("fetch", fetchManifest);
+    listCatalogMock.mockRejectedValue(new Error("catalog offline"));
+    try {
+      const store = usePluginCatalogStore(SERVER);
+      await store.refresh();
+      expect(store.catalog.value[0]?.name).toBe("Markdown 消息");
+      expect(store.byId.value.markdown?.usage).toBe("从编辑区打开");
+      expect(fetchManifest).toHaveBeenCalledExactlyOnceWith("/plugins/markdown/manifest.json");
+
+      setStoredLocale("en_us");
+      expect(store.catalog.value[0]?.name).toBe("Markdown messages");
+      expect(store.byId.value.markdown?.usage).toBe("Open from the composer");
+      expect(fetchManifest).toHaveBeenCalledTimes(1);
+    } finally {
+      setStoredLocale(locale);
+      vi.unstubAllGlobals();
     }
   });
 

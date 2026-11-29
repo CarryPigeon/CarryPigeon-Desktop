@@ -20,7 +20,7 @@ import { bindContext, unbindContext } from "./host/bridge";
 import { ensureBackendLoaded } from "./host/backendPreference";
 import { ensureProviderLoaded } from "./host/providerConfig";
 import { createLogger } from "./shared/logger";
-import { t } from "./i18n";
+import { translate } from "./i18n";
 import AiSummaryHost from "./components/AiSummaryHost.vue";
 import AiSummarySettings from "./components/AiSummarySettings.vue";
 import AiProviderSettings from "./components/AiProviderSettings.vue";
@@ -66,9 +66,11 @@ export function apply(ctx: Context): void {
     return host.summarize(chatCtx.channelId);
   }
 
+  const text = (key: string) => translate(ctx.server.lang, key);
   const action: ToolbarAction = {
     id: "ai-summary.open",
     label: "",
+    ariaLabel: () => text("ai_summary_open"),
     icon: SummaryIcon,
     order: 62,
     onClick: (c) => openPanel(c),
@@ -81,8 +83,8 @@ export function apply(ctx: Context): void {
   if (typeof ctx.ui?.registerSettingsItem === "function") {
     ctx.ui.registerSettingsItem({
       id: "backend",
-      title: t("ai_summary_settings_title"),
-      description: t("ai_summary_settings_desc"),
+      title: () => text("ai_summary_settings_title"),
+      description: () => text("ai_summary_settings_desc"),
       keywords: ["ai", "backend", "provider", "server", "client", "后端", "服务端", "自配", "模型"],
       order: 10,
       component: AiSummarySettings,
@@ -91,8 +93,8 @@ export function apply(ctx: Context): void {
     // 设置项：自管 AI provider 配置（从宿主「AI 服务」设置迁移）。
     ctx.ui.registerSettingsItem({
       id: "provider",
-      title: t("ai_settings_title"),
-      description: t("ai_settings_desc"),
+      title: () => text("ai_settings_title"),
+      description: () => text("ai_settings_desc"),
       keywords: [
         "ai", "provider", "model", "api key", "openai", "deepseek", "dashscope", "moonshot", "ollama",
         "模型", "服务商", "密钥", "本地模型", "自定义",

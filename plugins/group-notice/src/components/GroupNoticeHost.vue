@@ -22,8 +22,8 @@
         </div>
       </div>
       <div class="group-notice-panel__body">
-        <div v-if="errorText" class="group-notice-panel__error">
-          <div role="alert">{{ errorText }}</div>
+        <div v-if="errorKey" class="group-notice-panel__error">
+          <div role="alert">{{ t(errorKey) }}</div>
           <t-button v-if="currentChannelId" size="small" variant="text" @click="refresh(currentChannelId)">
             {{ t("group_notice_retry") }}
           </t-button>
@@ -31,7 +31,7 @@
         <div v-if="loading && notices.length === 0" class="group-notice-panel__hint" role="status">
           {{ t("group_notice_loading") }}
         </div>
-        <div v-else-if="!errorText && notices.length === 0" class="group-notice-panel__hint" role="status">
+        <div v-else-if="!errorKey && notices.length === 0" class="group-notice-panel__hint" role="status">
           {{ t("group_notice_empty") }}
         </div>
         <template v-else>
@@ -54,8 +54,8 @@
               </span>
             </div>
             <div class="group-notice-panel__item-body">{{ item.body }}</div>
-            <div v-if="formatTime(item.issuedAt)" class="group-notice-panel__item-time">
-              {{ formatTime(item.issuedAt) }}
+            <div v-if="formatNoticeTime(item.issuedAt)" class="group-notice-panel__item-time">
+              {{ formatNoticeTime(item.issuedAt) }}
             </div>
           </div>
         </template>
@@ -69,7 +69,7 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { getContext } from "../host/bridge";
 import { createLogger } from "../shared/logger";
 import { diffNewNotices, parseGroupNoticesResponse, type GroupNotice } from "../domain/groupNotice";
-import { t } from "../i18n";
+import { formatNoticeTime, t } from "../i18n";
 import AppIcon from "@/shared/ui/AppIcon.vue";
 
 const logger = createLogger("GroupNoticeHost");
@@ -84,18 +84,12 @@ const loading = ref(false);
 const currentChannelId = ref("");
 const notices = ref<GroupNotice[]>([]);
 const readIds = ref<Set<string>>(new Set());
-const errorText = ref("");
+const errorKey = ref("");
 
 const unreadNotices = computed(() => diffNewNotices(notices.value, readIds.value));
 
 function isUnread(item: GroupNotice): boolean {
   return !readIds.value.has(item.noticeId);
-}
-
-function formatTime(ms: number): string {
-  if (!ms) return "";
-  const d = new Date(ms);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleString();
 }
 
 /** 从插件存储读取已读游标（容错：任意异常视为无已读记录）。 */
@@ -126,11 +120,11 @@ async function refresh(channelId: string): Promise<void> {
   currentChannelId.value = ch;
   visible.value = true;
   loading.value = Boolean(ch);
-  errorText.value = ch ? "" : t("group_notice_choose_channel");
+  errorKey.value = ch ? "" : "group_notice_choose_channel";
   if (!ch) return;
 
   const setLoadError = (): void => {
-    errorText.value = t(notices.value.length ? "group_notice_refresh_failed" : "group_notice_load_failed");
+    errorKey.value = notices.value.length ? "group_notice_refresh_failed" : "group_notice_load_failed";
   };
   try {
     const savedReadIds = await loadReadIds(ch);

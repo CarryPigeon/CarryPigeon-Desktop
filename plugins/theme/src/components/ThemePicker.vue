@@ -1,17 +1,15 @@
 <script setup lang="ts">
 import { nextTick, ref } from "vue";
 import type { ThemePreference } from "../domain/themes";
+import { translate } from "../i18n";
 
 const props = defineProps<{
+  readLanguage?: () => string | undefined;
   readPreference: () => ThemePreference;
   selectPreference: (value: ThemePreference) => void;
 }>();
 const modes = ["light", "dark", "system"] as const;
-const labels = {
-  light: "浅色 / Light",
-  dark: "深色 / Dark",
-  system: "跟随系统 / System",
-};
+const t = (key: Parameters<typeof translate>[1]) => translate(props.readLanguage?.(), key);
 const dialog = ref<HTMLDialogElement | null>(null);
 const current = ref<ThemePreference>("light");
 
@@ -30,14 +28,14 @@ defineExpose({ open });
 </script>
 
 <template>
-  <dialog ref="dialog" class="cp-theme-picker" aria-label="外观主题 / Appearance">
-    <h2>外观主题 / Appearance</h2>
+  <dialog ref="dialog" class="cp-theme-picker" :aria-label="t('appearance')">
+    <h2>{{ t("appearance") }}</h2>
     <div class="cp-theme-picker__options">
       <button v-for="mode in modes" :key="mode" type="button" :aria-pressed="mode === current" @click="select(mode)">
-        {{ labels[mode] }}<span v-if="mode === current" aria-hidden="true"> ✓</span>
+        {{ t(mode) }}<span v-if="mode === current" aria-hidden="true"> ✓</span>
       </button>
     </div>
-    <form method="dialog"><button type="submit">取消 / Cancel</button></form>
+    <form method="dialog"><button type="submit">{{ t("cancel") }}</button></form>
   </dialog>
 </template>
 

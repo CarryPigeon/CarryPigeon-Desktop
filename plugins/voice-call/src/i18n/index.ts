@@ -3,24 +3,25 @@ import { getContext } from "../host/bridge";
 
 type Dict = Record<string, string>;
 
-/**
- * 轻量 i18n 读取：根据已绑定宿主上下文的 lang 取对应字典。
- * 支持 {name} 形式的具名插值（与 vue-i18n 调用方式保持一致）。
- */
-export function t(key: string, params?: Record<string, string | number>): string {
-  let lang = "zh_cn";
-  try {
-    lang = getContext().server.lang || "zh_cn";
-  } catch {
-    // 插件上下文尚未绑定（如非运行时场景），回退默认语言。
-  }
+/** 按指定语言查词，兼容旧宿主语言码与具名插值。 */
+export function translate(lang: string | undefined, key: string, params?: Record<string, string | number>): string {
   const messages = voiceCallMessages as Record<string, Dict>;
-  const dict = messages[lang] ?? messages.zh_cn;
-  let str = dict[key] ?? key;
+  const locale = /^en(?:[-_]|$)/i.test(lang?.trim() ?? "") ? "en_us" : "zh_cn";
+  let str = messages[locale]?.[key] ?? key;
   if (params) {
     for (const [k, v] of Object.entries(params)) {
-      str = str.replace(new RegExp(`\\{${k}\\}`, "g"), String(v));
+      str = str.replace(new RegExp(`\\{${k}\\}`, "g"), () => String(v));
     }
   }
   return str;
+}
+
+export function t(key: string, params?: Record<string, string | number>): string {
+  let lang: string | undefined;
+  try {
+    lang = getContext().server.lang;
+  } catch {
+    // 插件上下文尚未绑定时使用默认语言。
+  }
+  return translate(lang, key, params);
 }

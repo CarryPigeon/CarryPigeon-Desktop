@@ -1,10 +1,12 @@
-// 插件自带文案：简单双语（zh_cn 默认 / en），不依赖宿主 i18n 文件。
+// 插件自带文案（zh_cn / en_us），不依赖宿主词表。
+import { AI_PROVIDER_PRESETS } from "../domain/aiProvider";
 import { getContext } from "../host/bridge";
 
 type Dict = Record<string, string>;
 
 const zhCn: Dict = {
   ai_summary_panel_title: "AI 总结",
+  ai_summary_open: "生成 AI 摘要",
   ai_summary_run: "生成总结",
   ai_summary_regenerate: "重新生成",
   ai_summary_close: "关闭",
@@ -93,10 +95,23 @@ const zhCn: Dict = {
   ai_settings_system_prompt_placeholder: "留空使用内置默认提示词",
   ai_settings_status_ready: "自配 AI 已就绪",
   ai_settings_status_not_ready: "自配 AI 未配置",
+  ai_provider_openai_label: "OpenAI",
+  ai_provider_openai_hint: "官方 OpenAI 接口；模型名可按账号可用范围调整。",
+  ai_provider_deepseek_label: "DeepSeek",
+  ai_provider_deepseek_hint: "DeepSeek 官方 base URL 为 https://api.deepseek.com（兼容 OpenAI）。",
+  ai_provider_dashscope_label: "通义千问（阿里云百炼）",
+  ai_provider_dashscope_hint: "百炼 OpenAI 兼容模式；推荐使用带业务空间 ID 的地域域名。",
+  ai_provider_moonshot_label: "Kimi（Moonshot）",
+  ai_provider_moonshot_hint: "点击「拉取模型列表」获取模型名，或按控制台填写。",
+  ai_provider_ollama_label: "本地 Ollama",
+  ai_provider_ollama_hint: "本地推理，无需 API Key；请先运行 ollama serve 并拉取对应模型。",
+  ai_provider_custom_label: "自定义（OpenAI 兼容）",
+  ai_provider_custom_hint: "填写任意 OpenAI 兼容网关的 base URL，例如自建代理、vLLM 或 One-API。",
 };
 
 const en: Dict = {
   ai_summary_panel_title: "AI Summary",
+  ai_summary_open: "Open AI summary",
   ai_summary_run: "Summarize",
   ai_summary_regenerate: "Regenerate",
   ai_summary_close: "Close",
@@ -190,27 +205,56 @@ const en: Dict = {
   ai_settings_system_prompt_placeholder: "Leave empty to use the built-in default prompt",
   ai_settings_status_ready: "Own AI ready",
   ai_settings_status_not_ready: "Own AI not configured",
+  ai_provider_openai_label: "OpenAI",
+  ai_provider_openai_hint: "Official OpenAI endpoint. Choose a model available on your account.",
+  ai_provider_deepseek_label: "DeepSeek",
+  ai_provider_deepseek_hint: "DeepSeek's official base URL is https://api.deepseek.com (OpenAI compatible).",
+  ai_provider_dashscope_label: "Qwen (Alibaba Cloud Model Studio)",
+  ai_provider_dashscope_hint: "Model Studio's OpenAI-compatible mode. Use the regional endpoint for your workspace.",
+  ai_provider_moonshot_label: "Kimi (Moonshot)",
+  ai_provider_moonshot_hint: "Select Fetch models to find a model, or enter the name shown in your console.",
+  ai_provider_ollama_label: "Local Ollama",
+  ai_provider_ollama_hint: "No API key is needed for local inference. Run ollama serve and pull the model first.",
+  ai_provider_custom_label: "Custom (OpenAI compatible)",
+  ai_provider_custom_hint: "Enter the base URL of an OpenAI-compatible gateway such as your own proxy, vLLM, or One-API.",
 };
 
-const messages: Record<string, Dict> = { zh_cn: zhCn, en };
+const messages = { zh_cn: zhCn, en_us: en };
 
-/**
- * 轻量 i18n 读取：根据已绑定宿主上下文的 lang 取对应字典。
- * 支持 {name} 形式的具名插值。
- */
-export function t(key: string, params?: Record<string, string | number>): string {
-  let lang = "zh_cn";
+export function dateLocale(): "zh-CN" | "en-US" {
+  return resolveLocale(currentLanguage()) === "en_us" ? "en-US" : "zh-CN";
+}
+
+function resolveLocale(lang?: string): keyof typeof messages {
+  return /^en(?:[-_]|$)/i.test(lang?.trim() ?? "") ? "en_us" : "zh_cn";
+}
+
+function currentLanguage(): string | undefined {
   try {
-    lang = getContext().server.lang || "zh_cn";
+    return getContext().server.lang;
   } catch {
-    // 插件上下文尚未绑定（如非运行时场景），回退默认语言。
+    // 插件上下文尚未绑定时使用默认语言。
+    return undefined;
   }
-  const dict = messages[lang] ?? zhCn;
-  let str = dict[key] ?? key;
+}
+
+/** 按指定语言查找插件文案，并支持具名插值。 */
+export function translate(lang: string | undefined, key: string, params?: Record<string, string | number>): string {
+  let str = messages[resolveLocale(lang)][key] ?? key;
   if (params) {
     for (const [k, v] of Object.entries(params)) {
-      str = str.replace(new RegExp(`\\{${k}\\}`, "g"), String(v));
+      str = str.replace(new RegExp(`\\{${k}\\}`, "g"), () => String(v));
     }
   }
   return str;
+}
+
+export function t(key: string, params?: Record<string, string | number>): string {
+  return translate(currentLanguage(), key, params);
+}
+
+/** 兼容摘要缓存中保存的预设名称，也接受预设 ID。 */
+export function providerLabel(value: string): string {
+  const preset = AI_PROVIDER_PRESETS.find(({ id, label }) => id === value || label === value);
+  return preset ? t(`ai_provider_${preset.id}_label`) : value;
 }

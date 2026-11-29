@@ -13,7 +13,8 @@
  * - `getContextForPlugin` / `getContextForDomain` 返回插件的 Cordis 上下文（chat 侧视为 unknown）。
  */
 
-import { markRaw, reactive, ref, type Ref } from "vue";
+import { computed, markRaw, reactive, ref, type Ref } from "vue";
+import { getAppLocale } from "@/shared/utils/locale";
 import { USE_MOCK_TRANSPORT } from "@/shared/config/runtime";
 import { createLogger } from "@/shared/utils/logger";
 import { normalizeServerKey } from "@/shared/serverKey";
@@ -62,10 +63,6 @@ const logger = createLogger("domainRegistryStore");
 const stores = new Map<string, DomainRegistryStore>();
 let runtimeStarted = false;
 let stopRuntimeCleanup: (() => void) | null = null;
-
-function currentLang(): string {
-  return typeof navigator !== "undefined" && navigator.language ? navigator.language : "en-US";
-}
 
 async function disposeDomainRegistryStore(store: DomainRegistryStore): Promise<void> {
   for (const pluginId of Object.keys(store.loadedById)) {
@@ -144,7 +141,7 @@ export function useDomainRegistryStore(serverSocket: string): DomainRegistryStor
   const loadedById = reactive<Record<string, LoadedPluginRuntime>>({});
   const runtimeById = reactive<Record<string, PluginRuntimeEntry>>({});
   const bindingByDomain = reactive<Record<string, DomainBinding>>({});
-  const pluginSettingsItems = reactive<PluginSettingsContribution[]>([]);
+  const settingsItemsRevision = ref(0);
   const loading = ref(false);
   const error = ref("");
   const runtimeLoadingDisabled = false;
@@ -163,7 +160,7 @@ export function useDomainRegistryStore(serverSocket: string): DomainRegistryStor
     serverId: key,
     getCid: () => String(hostBridge?.getCid() ?? "").trim(),
     getUid: () => getCurrentPluginUserId(),
-    lang: currentLang(),
+    getLang: getAppLocale,
   });
 
   const appliedByPlugin = new Map<string, AppliedPlugin>();
@@ -189,13 +186,14 @@ export function useDomainRegistryStore(serverSocket: string): DomainRegistryStor
    * 说明：`component` 是插件传入的组件定义，必须 `markRaw`，否则放进响应式数组后
    * 渲染 `<component :is>` 会触发「Component made reactive」并带来无意义的深度代理。
    */
+  const pluginSettingsItems = computed(() => {
+    // 注册表不依赖 Vue，仅由启停操作通知其结构变化。文案回调可另外跟踪界面语言。
+    void settingsItemsRevision.value;
+    return serverRuntime.settingsRegistry.list().map((item) => ({ ...item, component: markRaw(item.component) }));
+  });
+
   function refreshSettingsItems(): void {
-    const list = serverRuntime.settingsRegistry.list();
-    pluginSettingsItems.splice(
-      0,
-      pluginSettingsItems.length,
-      ...list.map((item) => ({ ...item, component: markRaw(item.component) })),
-    );
+    settingsItemsRevision.value += 1;
   }
 
   async function enableLoadedRuntime(runtime: PluginRuntimeEntry, loaded: LoadedPluginRuntime): Promise<void> {
@@ -328,7 +326,9 @@ export function useDomainRegistryStore(serverSocket: string): DomainRegistryStor
     loadedById,
     runtimeById,
     bindingByDomain,
-    pluginSettingsItems,
+    get pluginSettingsItems() {
+      return pluginSettingsItems.value;
+    },
     loading,
     error,
     ensureLoaded,

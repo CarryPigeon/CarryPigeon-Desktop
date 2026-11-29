@@ -6,18 +6,14 @@ import type { PluginChatContext, ToolbarAction } from "@/features/plugins/api-ty
 
 const props = defineProps<{ actions: ToolbarAction[]; chatContext?: PluginChatContext }>();
 const { t } = useI18n();
-const builtinLabels = new Map([
-  ["theme.cycle", "plugin_action_theme"],
-  ["group-notice.open", "plugin_action_notices"],
-  ["ai-summary.open", "plugin_action_summary"],
-  ["voice-call.audio", "plugin_action_audio"],
-  ["voice-call.video", "plugin_action_video"],
-  ["voice-call.conference", "plugin_action_conference"],
-]);
-
 function actionName(action: ToolbarAction): string {
-  const key = builtinLabels.get(action.id);
-  return labelOf(action) || (key ? t(key) : action.id);
+  let accessibleName: string | undefined;
+  try {
+    accessibleName = typeof action.ariaLabel === "function" ? action.ariaLabel() : action.ariaLabel;
+  } catch {
+    // 插件翻译回调失败时，其他工具栏入口仍可渲染。
+  }
+  return (typeof accessibleName === "string" ? accessibleName.trim() : "") || labelOf(action) || t("plugin_default_title");
 }
 
 async function invokeAction(action: ToolbarAction): Promise<void> {
@@ -27,8 +23,10 @@ async function invokeAction(action: ToolbarAction): Promise<void> {
     toast.warning(t("plugin_action_unavailable", { action: actionName(action) }));
   }
 }
-const sorted = computed(() =>
-  [...props.actions].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
+const buttons = computed(() =>
+  [...props.actions]
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+    .map((action) => ({ action, label: labelOf(action), name: actionName(action) })),
 );
 
 /** 入口标签：插件通常只注册图标，空白/缺失标签都按"无标签"处理。 */
@@ -40,20 +38,20 @@ function labelOf(action: ToolbarAction): string {
 <template>
   <span class="plugin-toolbar-slot">
     <t-button
-      v-for="a in sorted"
-      :key="a.id"
+      v-for="{ action, label, name } in buttons"
+      :key="action.id"
       class="plugin-toolbar-slot__btn"
-      :class="{ 'plugin-toolbar-slot__btn--iconOnly': labelOf(a).length === 0 }"
+      :class="{ 'plugin-toolbar-slot__btn--iconOnly': label.length === 0 }"
       size="small"
       variant="text"
-      :title="actionName(a)"
-      :aria-label="actionName(a)"
-      @click="invokeAction(a)"
+      :title="name"
+      :aria-label="name"
+      @click="invokeAction(action)"
     >
-      <template v-if="a.icon" #icon><component :is="a.icon" /></template>
+      <template v-if="action.icon" #icon><component :is="action.icon" /></template>
       <!-- 无标签时不输出默认插槽：模板里的空白/空插值会变成只含空格的文本节点，
           被 TDesign 当成"有文本"，导致图标入口多出 8px 文本槽、按钮变宽且图标不居中。 -->
-      <template v-if="labelOf(a)">{{ labelOf(a) }}</template>
+      <template v-if="label">{{ label }}</template>
     </t-button>
   </span>
 </template>

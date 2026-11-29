@@ -16,6 +16,16 @@ describe("i18n key parity", () => {
   const zhKeys = new Set(flattenKeys(zh_cn));
   const enKeys = new Set(flattenKeys(en_us));
 
+  it("keeps plugin-specific action names, usage and voice-call text out of the host", () => {
+    for (const keys of [zhKeys, enKeys]) {
+      expect([...keys].filter((key) =>
+        key.startsWith("voice_call_") ||
+        (key.startsWith("plugin_action_") && key !== "plugin_action_unavailable") ||
+        (key.startsWith("module_usage_") && !["module_usage_heading", "module_usage_open_settings"].includes(key)),
+      )).toEqual([]);
+    }
+  });
+
   it("should have same number of keys", () => {
     expect(zhKeys.size).toBe(enKeys.size);
   });

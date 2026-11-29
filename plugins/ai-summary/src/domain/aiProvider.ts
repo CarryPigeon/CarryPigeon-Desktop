@@ -40,8 +40,6 @@ export type AiProviderPreset = {
   requiresApiKey: boolean;
   /** 是否为本地（loopback）服务：本地服务同样不需要密钥。 */
   local: boolean;
-  /** 预设备注（中文，展示在设置项）。 */
-  hint: string;
 };
 
 /**
@@ -58,7 +56,6 @@ export const AI_PROVIDER_PRESETS: readonly AiProviderPreset[] = [
     model: "gpt-4o-mini",
     requiresApiKey: true,
     local: false,
-    hint: "官方 OpenAI 接口；模型名可按账号可用范围调整。",
   },
   {
     id: "deepseek",
@@ -67,7 +64,6 @@ export const AI_PROVIDER_PRESETS: readonly AiProviderPreset[] = [
     model: "deepseek-flash",
     requiresApiKey: true,
     local: false,
-    hint: "DeepSeek 官方 base_url 为 https://api.deepseek.com（openai 兼容）。",
   },
   {
     id: "dashscope",
@@ -76,7 +72,6 @@ export const AI_PROVIDER_PRESETS: readonly AiProviderPreset[] = [
     model: "qwen-plus",
     requiresApiKey: true,
     local: false,
-    hint: "百炼 OpenAI 兼容模式；新版推荐使用带业务空间 ID 的地域域名。",
   },
   {
     id: "moonshot",
@@ -85,7 +80,6 @@ export const AI_PROVIDER_PRESETS: readonly AiProviderPreset[] = [
     model: "",
     requiresApiKey: true,
     local: false,
-    hint: "模型名请点击「拉取模型列表」获取，或按控制台填写。",
   },
   {
     id: "ollama",
@@ -94,7 +88,6 @@ export const AI_PROVIDER_PRESETS: readonly AiProviderPreset[] = [
     model: "llama3.1",
     requiresApiKey: false,
     local: true,
-    hint: "本地推理，无需 API Key；需先 ollama serve 并已拉取对应模型。",
   },
   {
     id: "custom",
@@ -103,7 +96,6 @@ export const AI_PROVIDER_PRESETS: readonly AiProviderPreset[] = [
     model: "",
     requiresApiKey: true,
     local: false,
-    hint: "填写任意 OpenAI 兼容网关的 base URL（如自建代理、vLLM、One-API）。",
   },
 ];
 

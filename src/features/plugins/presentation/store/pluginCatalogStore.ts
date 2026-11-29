@@ -20,12 +20,17 @@ import {
 } from "@/features/plugins/domain/types/pluginTypes";
 import { createLogger } from "@/shared/utils/logger";
 import { enabledRepoSources } from "@/features/plugins/presentation/store/repoSourcesStore";
-import { listLocalPluginCatalogEntries } from "@/features/plugins/data/localPluginSource";
+import {
+  enrichLocalPluginCatalogEntries,
+  listLocalPluginCatalogEntries,
+} from "@/features/plugins/data/localPluginSource";
+import { projectPluginCatalogEntryLocale } from "@/features/plugins/data/localPluginManifest";
+import { getAppLocale } from "@/shared/utils/locale";
 import { getOrCreateServerScopedStore } from "@/shared/utils/scopedStoreCache";
 import { registerServerScopeCleanupHandler } from "@/shared/utils/serverScopeLifecycle";
 
 type CatalogStore = {
-  catalog: Ref<PluginCatalogEntry[]>;
+  catalog: Readonly<Ref<PluginCatalogEntry[]>>;
   loading: Ref<boolean>;
   error: Ref<string>;
   byId: Readonly<Ref<Record<string, PluginCatalogEntry>>>;
@@ -94,7 +99,7 @@ function normalizeCatalogEntry(item: PluginCatalogEntry): PluginCatalogEntry {
  * @param incoming - 新进入条目。
  * @returns 合并后的条目。
  */
-function mergeCatalogEntry(existing: PluginCatalogEntry, incoming: PluginCatalogEntry): PluginCatalogEntry {
+function mergeCatalogEntry(existing: PluginCatalogEntry, incoming: PluginCatalogEntry, bundled = false): PluginCatalogEntry {
   const versionEntries = normalizePluginCatalogVersionEntries([
     ...getPluginCatalogVersionEntries(existing),
     ...getPluginCatalogVersionEntries(incoming),
@@ -107,10 +112,13 @@ function mergeCatalogEntry(existing: PluginCatalogEntry, incoming: PluginCatalog
 
   const permissions = new Map<string, PluginCatalogEntry["permissions"][number]>();
   for (const p of existing.permissions) permissions.set(p.key, p);
-  for (const p of incoming.permissions) permissions.set(p.key, p);
+  for (const p of incoming.permissions) {
+    if (!bundled || !permissions.has(p.key)) permissions.set(p.key, p);
+  }
 
   return {
     ...existing,
+    display: incoming.display ?? existing.display,
     required: Boolean(existing.required || incoming.required),
     source: latest?.source ?? existing.source,
     versions: versionEntries.map((x) => x.version),
@@ -127,18 +135,6 @@ function sortCatalogEntries(entries: Iterable<PluginCatalogEntry>): PluginCatalo
     if (a.required !== b.required) return a.required ? -1 : 1;
     return a.name.localeCompare(b.name);
   });
-}
-
-/**
- * 构造“仅自带插件”的兜底目录。
- *
- * 自带插件随宿主分发、不依赖服务端目录，因此在服务端/repo 目录不可用时
- * 仍需展示（否则用户会看到插件中心整体空白，连自带插件也一起消失）。
- *
- * @returns 排序后的自带插件目录条目。
- */
-function buildLocalOnlyCatalog(): PluginCatalogEntry[] {
-  return sortCatalogEntries(listLocalPluginCatalogEntries().map(normalizeCatalogEntry));
 }
 
 type RepoCatalogLoadResult = {
@@ -207,7 +203,11 @@ async function loadRepoCatalogs(
  */
 export function usePluginCatalogStore(serverSocket: string): CatalogStore {
   return getOrCreateServerScopedStore(stores, serverSocket, ({ key }) => {
-    const catalog = ref<PluginCatalogEntry[]>([]);
+    const rawEntries = ref<PluginCatalogEntry[]>([]);
+    const catalog = computed(() => {
+      const locale = getAppLocale();
+      return sortCatalogEntries(rawEntries.value.map((entry) => projectPluginCatalogEntryLocale(entry, locale)));
+    });
     const loading = ref(false);
     const error = ref("");
     const versionPermissionsById = new Map<string, Map<string, PluginPermission[]>>();
@@ -230,14 +230,14 @@ export function usePluginCatalogStore(serverSocket: string): CatalogStore {
      *
      * 失败处理：
      * - 错误会写入 `error.value` 并记录日志；
-     * - 拉取失败时目录回退为“自带插件”条目（`buildLocalOnlyCatalog`），
-     *   保证自带插件不因服务端不可用而消失；无自带插件时即为空列表。
+     * - 拉取失败时目录只展示自带插件；其展示资料仍可从本地清单读取。
      *
      * @returns 无返回值。
      */
     async function refresh(): Promise<void> {
       loading.value = true;
       error.value = "";
+      const localEntries = enrichLocalPluginCatalogEntries(listLocalPluginCatalogEntries());
       try {
         const serverCatalog = await getPluginCatalogPort().listCatalog(key);
         const mergedById = new Map<string, PluginCatalogEntry>();
@@ -262,13 +262,13 @@ export function usePluginCatalogStore(serverSocket: string): CatalogStore {
           mergedById.set(pluginId, existing ? mergeCatalogEntry(existing, repoEntry) : repoEntry);
         }
 
-        // 合并本地（自带）插件源目录条目：dev 与 release 下插件中心都要能看到自带插件。
-        for (const entry of listLocalPluginCatalogEntries()) {
+        // 合并自带插件的静态展示元数据，不用执行插件入口。
+        for (const entry of await localEntries) {
           const existing = mergedById.get(entry.pluginId) ?? null;
-          mergedById.set(entry.pluginId, existing ? mergeCatalogEntry(existing, entry) : entry);
+          mergedById.set(entry.pluginId, existing ? mergeCatalogEntry(existing, entry, true) : entry);
         }
 
-        catalog.value = sortCatalogEntries(mergedById.values());
+        rawEntries.value = Array.from(mergedById.values());
         if (repoErrors.length > 0) {
           const msg = `Repo catalog errors:\n${repoErrors.join("\n")}`;
           logger.warn("Action: plugins_repo_catalog_errors_detected", { key, errorCount: repoErrors.length });
@@ -279,7 +279,7 @@ export function usePluginCatalogStore(serverSocket: string): CatalogStore {
         logger.error("Action: plugins_catalog_list_failed", { key, error: String(e) });
         error.value = String(e);
         versionPermissionsById.clear();
-        catalog.value = buildLocalOnlyCatalog();
+        rawEntries.value = (await localEntries).map(normalizeCatalogEntry);
       } finally {
         loading.value = false;
       }

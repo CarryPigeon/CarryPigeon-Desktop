@@ -13,6 +13,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { GroupNotice, GroupNoticeLevel } from "../domain/groupNotice";
+import { formatNoticeTime, t } from "../i18n";
 import AppIcon from "@/shared/ui/AppIcon.vue";
 
 /**
@@ -30,12 +31,6 @@ const props = defineProps<{
   timeMs?: number;
   replyToMid?: string;
 }>();
-
-const LEVEL_LABELS: Record<GroupNoticeLevel, string> = {
-  info: "INFO",
-  warning: "WARNING",
-  critical: "CRITICAL",
-};
 
 /** 从消息 data 提取通知内容，缺失字段以安全默认值兜底。 */
 const notice = computed<GroupNotice>(() => {
@@ -55,14 +50,8 @@ const notice = computed<GroupNotice>(() => {
 });
 
 const level = computed(() => notice.value.level);
-const levelLabel = computed(() => LEVEL_LABELS[level.value]);
-
-const formattedTime = computed(() => {
-  const ms = notice.value.issuedAt;
-  if (!ms) return "";
-  const d = new Date(ms);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleString();
-});
+const levelLabel = computed(() => t(`group_notice_level_${level.value}`));
+const formattedTime = computed(() => formatNoticeTime(notice.value.issuedAt));
 </script>
 
 <style scoped lang="scss">

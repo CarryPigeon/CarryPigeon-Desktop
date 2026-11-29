@@ -118,8 +118,9 @@ describe("localPluginSource", () => {
     for (const entry of entries) {
       expect(entry.versions.length).toBeGreaterThan(0);
       expect(entry.versionEntries.length).toBe(entry.versions.length);
-      expect(entry.name).not.toBe("");
-      expect(entry.description).not.toBe("");
+      // 原始本地目录只提供安全 pluginId 回退；展示文案由静态 manifest enrich。
+      expect(entry.name).toBe(entry.pluginId);
+      expect(entry.description).toBe("");
     }
     const markdown = entries.find((e) => e.pluginId === "markdown")!;
     expect(markdown.providesDomains.some((d) => d.id === "markdown")).toBe(true);

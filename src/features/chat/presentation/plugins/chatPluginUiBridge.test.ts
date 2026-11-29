@@ -20,7 +20,29 @@ import {
   bindOverlayMount,
   chatPluginUiBridge,
   resetOverlayRegistrations,
+  toolbarActions,
 } from "./chatPluginUiBridge";
+
+it("工具栏桥保留带图标入口的名称回调", () => {
+  let name = "切换主题";
+  const ariaLabel = () => name;
+  const unregister = chatPluginUiBridge.registerToolbarAction({
+    id: "test.dynamic-action",
+    label: "",
+    ariaLabel,
+    icon: FakePanel,
+    onClick() {},
+  });
+  try {
+    const action = toolbarActions.find(({ id }) => id === "test.dynamic-action");
+    expect(action?.ariaLabel).toBe(ariaLabel);
+    expect(action?.label).toBe("");
+    name = "Change appearance";
+    expect(typeof action?.ariaLabel === "function" && action.ariaLabel()).toBe(name);
+  } finally {
+    unregister();
+  }
+});
 
 /** 测试用插件浮层组件（形状对齐自带插件的角落面板）。 */
 const FakePanel = defineComponent({

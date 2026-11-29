@@ -11,7 +11,7 @@ import {
   updateGeneralPreference,
   type GeneralPreferenceKey,
 } from "@/features/settings/application/settingsService";
-import { DEFAULT_APP_LOCALE, setStoredLocale, type AppLocale } from "@/shared/utils/locale";
+import { DEFAULT_APP_LOCALE, normalizeAppLocale, setStoredLocale, type AppLocale } from "@/shared/utils/locale";
 import { invokeTauri, TAURI_COMMANDS } from "@/shared/tauri";
 import { isTauriRuntimeAvailable } from "@/shared/tauri/runtime";
 
@@ -46,7 +46,7 @@ export function useGeneralPreferencesModel(): GeneralPreferencesModel {
   async function hydrateGeneralPreferences(): Promise<void> {
     try {
       const settings = await readSettings();
-      language.value = settings.locale ?? DEFAULT_APP_LOCALE;
+      language.value = normalizeAppLocale(settings.locale) ?? DEFAULT_APP_LOCALE;
       setStoredLocale(language.value);
       i18n.locale.value = language.value;
       if (isTauriRuntimeAvailable()) {

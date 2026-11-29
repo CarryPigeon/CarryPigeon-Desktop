@@ -7,7 +7,9 @@
  */
 
 import { describe, expect, it, vi } from "vitest";
-import type { Component } from "vue";
+import { computed, type Component } from "vue";
+import { getAppLocale, setStoredLocale } from "@/shared/utils/locale";
+import type { Context } from "@/features/plugins/sdk";
 import type { PluginRuntimeEntry } from "@/features/plugins/domain/types/pluginTypes";
 import { useDomainRegistryStore } from "./domainRegistryStore";
 
@@ -68,14 +70,20 @@ vi.mock("@/features/plugins/runtime", async (importOriginal) => {
       actual.normalizePluginRuntimeModule(runtime, {
         name: PLUGIN_ID,
         // 声明依赖可避免 Cordis「property ui is not registered」告警。
-        inject: ["ui"],
-        apply(ctx: { ui?: { registerSettingsItem(input: unknown): () => void } }) {
+        inject: ["ui", "server"],
+        apply(ctx: Context) {
           ctx.ui?.registerSettingsItem({
             id: "backend",
-            title: "AI 摘要后端",
-            description: "选择生成总结所走的通道",
+            title: () => ctx.server.lang === "en_us" ? "Summary backend" : "AI 摘要后端",
+            description: () => ctx.server.lang === "en_us" ? "Choose a backend" : "选择生成总结所走的通道",
             keywords: ["后端", "backend"],
             order: 10,
+            component: SETTINGS_CONTROL,
+          });
+          ctx.ui?.registerSettingsItem({
+            id: "static",
+            title: "Static title",
+            order: 20,
             component: SETTINGS_CONTROL,
           });
         },
@@ -88,23 +96,35 @@ describe("domainRegistryStore 插件设置项投影", () => {
     // 注意：store 是模块级按 socket 缓存，两个用例使用不同 socket 以避免相互影响。
     const store = useDomainRegistryStore("srv-settings-projection");
 
-    await store.ensureLoaded();
+    const locale = getAppLocale();
+    setStoredLocale("zh_cn");
+    try {
+      await store.ensureLoaded();
 
-    expect(store.pluginSettingsItems).toHaveLength(1);
-    const item = store.pluginSettingsItems[0]!;
-    expect(item).toMatchObject({
-      pluginId: PLUGIN_ID,
-      id: "backend",
-      title: "AI 摘要后端",
-      description: "选择生成总结所走的通道",
-      order: 10,
-      serverSocket: "srv-settings-projection",
-    });
-    expect(item.keywords).toEqual(["后端", "backend"]);
-    // markRaw 生效时组件保持原始引用（被深度代理会得到另一个对象）。
-    expect(item.component).toBe(SETTINGS_CONTROL);
+      const titles = computed(() => store.pluginSettingsItems.map((item) => item.title));
+      expect(titles.value).toEqual(["AI 摘要后端", "Static title"]);
+      const item = store.pluginSettingsItems[0]!;
+      expect(item).toMatchObject({
+        pluginId: PLUGIN_ID,
+        id: "backend",
+        title: "AI 摘要后端",
+        description: "选择生成总结所走的通道",
+        order: 10,
+        serverSocket: "srv-settings-projection",
+      });
+      expect(item.keywords).toEqual(["后端", "backend"]);
+      expect(item.component).toBe(SETTINGS_CONTROL);
 
-    await store.disablePluginRuntime(PLUGIN_ID);
+      const context = store.getContextForPlugin(PLUGIN_ID);
+      setStoredLocale("en_us");
+      expect(titles.value).toEqual(["Summary backend", "Static title"]);
+      expect(store.pluginSettingsItems[0]?.description).toBe("Choose a backend");
+      expect(store.pluginSettingsItems[0]?.component).toBe(SETTINGS_CONTROL);
+      expect(store.getContextForPlugin(PLUGIN_ID)).toBe(context);
+    } finally {
+      await store.disablePluginRuntime(PLUGIN_ID);
+      setStoredLocale(locale);
+    }
     expect(store.pluginSettingsItems).toEqual([]);
     expect(store.loadedById[PLUGIN_ID]).toBeUndefined();
   });

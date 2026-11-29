@@ -13,7 +13,6 @@ import type { Context, Plugin } from "@cordisjs/core";
 import type { Component } from "vue";
 import type {
   PluginChannelHistoryLoadResult,
-  PluginChatContext,
   PluginComposerPayload,
   PluginCurrentChannelMessagesSnapshot,
   PluginMessagesApi,
@@ -22,6 +21,7 @@ import type {
   PluginSecretStatus,
   PluginSecretsApi,
   PluginSettingsItemInput,
+  PluginToolbarAction,
 } from "@/features/plugins/domain/types/pluginRuntimeTypes";
 
 /** 宿主网络能力的响应形状（由 Rust 受控 fetch 返回）。 */
@@ -42,6 +42,7 @@ export type PluginServerService = {
   readonly serverId: string;
   getCid(): string;
   getUid(): string;
+  /** 实时读取宿主界面语言（如 zh_cn / en_us）。 */
   readonly lang: string;
 };
 
@@ -85,20 +86,14 @@ export type PluginUiService = {
     component: Component,
     opts?: { zIndex?: number; props?: Record<string, unknown> },
   ): PluginOverlayMountHandle;
-  registerToolbarAction(action: {
-    id: string;
-    label: string;
-    icon?: Component;
-    order?: number;
-    onClick: (ctx: PluginChatContext) => void;
-  }): () => void;
+  registerToolbarAction(action: PluginToolbarAction): () => void;
   /**
    * 注册一个设置项到宿主设置页（「插件设置」分区），返回反注册函数。
    *
    * 说明：
    * - 需要在 manifest 声明 `ui` 权限；
    * - 设置项按插件 fiber 生命周期自动反注册（停用/卸载插件即从设置页消失）；
-   * - `title` / `description` 由插件自行本地化（例如 `ctx.server.lang`），宿主仅用于展示与搜索。
+   * - `title` / `description` 由插件自行本地化；传入读取 `ctx.server.lang` 的回调可跟随语言切换。
    */
   registerSettingsItem(input: PluginSettingsItemInput): () => void;
 };
