@@ -55,7 +55,9 @@ Copy `.env.example` to `.env`. Key vars: `VITE_USE_MOCK_API`, `VITE_MOCK_MODE` (
 
 ## CI
 
-Pushes to `master`/`release`: `pnpm lint` → `pnpm build` → `cargo test` → `cargo audit` → `cargo deny check` → cross-platform Tauri build → draft release.
+Pushes to `master`/`release`: `pnpm lint` → `pnpm build` → `cargo test` → `cargo deny check` → cross-platform Tauri build → draft release.
+
+依赖安全门禁只保留 `cargo deny check`（advisories 覆盖 RustSec 公告，ignore 必须带 reason，配置见 `deny.toml`）。`cargo audit` 及其 `.cargo/audit.toml` 已于 2026-12-01 移除，避免维护两份 ignore 清单。
 
 ## Docs
 

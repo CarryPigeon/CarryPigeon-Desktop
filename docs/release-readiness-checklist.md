@@ -5,6 +5,8 @@
 发布日期：2026-10-24
 
 > 上一版（0.6.0）清单见本文件历史提交。本次为 AI 能力迁出宿主、ai-summary 插件自管版本，版本号与变更记录已按 0.6.1 对齐。
+>
+> 2026-12-01：CI 的 `cargo audit` 门禁已移除（其 advisories 检查与 `cargo deny check` 重复，且需再维护一份 ignore 列表），依赖安全统一由 `cargo deny check` 覆盖，`.cargo/audit.toml` 同步删除。以下内容保留 0.6.1 发布期的实测记录。
 
 ## 版本号一致性
 
@@ -29,8 +31,7 @@
 | 前端测试 | `pnpm test` | ✅ 119 suites / 879 tests |
 | 前端构建 | `pnpm run build` | ✅ 通过（含 vendor + 插件 prebuild） |
 | Rust 测试 | `cargo test --manifest-path src-tauri/Cargo.toml -- --test-threads=1` | ✅ 185 passed / 2 ignored / 0 failed |
-| 依赖漏洞 | `cargo audit`（CI 原命令 + `--ignore RUSTSEC-2026-0387`） | ✅ exit 0 |
-| 依赖合规 | `cargo deny check` | ✅ advisories / bans / licenses / sources ok |
+| 依赖漏洞与合规 | `cargo deny check` | ✅ advisories / bans / licenses / sources ok |
 
 ### 本阶段修复的发布阻塞项
 
@@ -87,7 +88,7 @@
 ## 未在本机执行、由 CI 覆盖
 
 - ⏳ 安装包 bundling（`.msi` / `.dmg` / `.deb` / `.AppImage`）：CI 跨平台矩阵产出，本机不下载 WiX / NSIS。
-- ⏳ `cargo audit` / `cargo deny check` 的 Linux 环境复跑：本机已通过，CI 将复跑。
+- ⏳ `cargo deny check` 的 Linux 环境复跑：本机已通过，CI 将复跑。
 - ⏳ 真机端到端冒烟：按 `docs/v0.6.0-release-notes.md` 的冒烟清单执行。
 
 ## 发布步骤
@@ -96,7 +97,6 @@
 # 1) 确认工作区干净、门禁全绿（见上表）
 pnpm run lint && pnpm run build && pnpm test
 cargo test --manifest-path src-tauri/Cargo.toml -- --test-threads=1
-cargo audit --ignore RUSTSEC-2023-0071 --ignore RUSTSEC-2026-0194 --ignore RUSTSEC-2026-0195 --ignore RUSTSEC-2026-0235
 cargo deny check
 
 # 2) 提交并打 tag

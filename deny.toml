@@ -37,6 +37,10 @@ unknown-git = "warn"
 # 2026-10-24 更新：ctutils 0.4.3 → 0.4.5 修复 RUSTSEC-2026-0385（真升级，无需忽略）；
 # crypto-bigint 0.5.x 时序侧信道（RUSTSEC-2026-0387）被 elliptic-curve 0.13 锁死，
 # 需等 p256/p384 0.14 生态与 webrtc/dtls 上游跟进，暂按不可修上游忽略。
+# 2026-12-01 更新：curve25519-dalek 4.1.3 的 AVX-512 标量乘法缺陷（RUSTSEC-2026-0620）修复于 5.1.0，
+# 但 4.x 后续唯一版本 4.2.0 已被 yank，5.x 又只能经 x25519-dalek 3.x 引入，而 dtls 0.17.3（最新）
+# 仍写死 `x25519-dalek = "2"` —— 本仓无可行升级路径；本仓仅使用 x-only 阶梯（公告明确不受影响），
+# 且 4.0.0–4.1.3 的 AVX-512 后端只在 nightly 上自动启用，发版一律 stable，故按上游不可修忽略。
 # 下列条目请在 2027-10-21 前重新评估是否仍需忽略。
 ignore = [
     # proc-macro-error 已停止维护，但仍被 sea-orm 宏链间接引入，暂无替代。
@@ -47,4 +51,6 @@ ignore = [
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive 5.x is unmaintained (merged into zbus 6); transitive via zvariant 5.x used by the zbus 5.x stack. Upstream migration pending." },
     # crypto-bigint 0.5.x 常时运算存在时序差异；修复版本 >=0.7.6 与 elliptic-curve 0.13（p256/p384 0.13 → dtls → webrtc）不兼容，无法在本仓直接升级。
     { id = "RUSTSEC-2026-0387", reason = "crypto-bigint 0.5.5 timing variability; fixed only in >=0.7.6 which is incompatible with elliptic-curve 0.13 pinned by p256/p384 0.13 via dtls/webrtc. Revisit when the RustCurve 0.14 ecosystem lands upstream." },
+    # curve25519-dalek 4.1.3 AVX-512 后端标量乘法缺陷；修复于 5.1.0，但 4.2.0 已 yank、5.x 需 x25519-dalek 3.x，dtls 0.17.3 仍锁 ^2。
+    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4.1.3 AVX-512 backend scalar-multiplication bug. 4.2.0 is yanked and the fix exists only in 5.1.0, which requires x25519-dalek 3.x; dtls 0.17.3 (latest) still pins `x25519-dalek = \"2\"`, so curve25519-dalek 5.x is unreachable without forking dtls or migrating the whole WebRTC stack. Exposure is nil here: the only consumer is x25519-dalek (x-only Montgomery ladder), which the advisory explicitly lists as unaffected, and the AVX-512 backend in 4.0.0-4.1.3 is compiled only on nightly with runtime avx512ifma/avx512vl detection while every release build uses stable. Revisit when dtls adopts x25519-dalek 3 or when webrtc moves to the rtc 0.21 stack." },
 ]
