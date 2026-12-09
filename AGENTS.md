@@ -14,6 +14,9 @@ pnpm run typecheck          # vue-tsc --noEmit
 pnpm run lint               # All lint checks (typecheck + feature boundaries + rust std + logs + docs + color literals)
 pnpm run test               # Vitest (jsdom, src/**/*.test.ts)
 pnpm run tauri build        # Production Tauri bundle
+# 正式包必须走 Tauri CLI（或 cargo build --release --features custom-protocol）：
+# 未启用 custom-protocol 时 release 二进制会去连 devUrl http://localhost:1420，
+# 窗口显示「无法访问此页面 / localhost 拒绝连接」。
 
 # Rust backend (single-threaded — required due to SQLite)
 cargo test --manifest-path src-tauri/Cargo.toml -- --test-threads=1

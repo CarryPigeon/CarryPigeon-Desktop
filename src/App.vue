@@ -60,6 +60,7 @@ const tdGlobalConfig = computed(() => ({ icon: TD_ICON_OVERRIDES }));
 
   --cp-accent: #0f766e;
   --cp-accent-hover: #115e59;
+  --cp-on-accent: #ffffff;
   --cp-accent-soft: rgba(15, 118, 110, 0.14);
   --cp-accent-2: #c2410c;
   --cp-accent-2-soft: rgba(194, 65, 12, 0.14);
@@ -262,6 +263,8 @@ const tdGlobalConfig = computed(() => ({ icon: TD_ICON_OVERRIDES }));
   --td-text-color-disabled: var(--cp-text-light);
   --td-bg-color-specialcomponent: var(--cp-field-bg);
   --td-bg-color-component-disabled: var(--cp-field-bg-disabled);
+  /* 中性按钮底色：TDesign 默认恒为浅灰（#e8e8e8），暗色下与近白文字撞色，按钮标签不可见 */
+  --td-bg-color-component: var(--cp-panel-muted);
   --td-font-family: var(--cp-font-body);
 }
 

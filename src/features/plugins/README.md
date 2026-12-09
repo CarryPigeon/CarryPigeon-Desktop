@@ -12,6 +12,9 @@
 - 插件生命周期命令（安装、启用、禁用、切换、卸载、回滚）。
 - 插件运行时加载与 host API（storage/network）注入。
 - domain registry 维护（供 `chat` 消费）。
+- 宿主 UI 扩展点注册中心（工具栏动作 + 全局浮层）：注册表由 plugins 自持，
+  宿主页面经 `@/features/plugins/api` 反向绑定（避免 plugins 反向 import chat）。
+- 发送类型注册表（`ctx.messageTypes`）：宿主 composer 消息类型下拉的唯一插件数据源。
 
 不做什么：
 
@@ -93,6 +96,25 @@
 4. settings 的 `usePluginSettings()` 通过 `capabilities.forServer(socket).listPluginSettingsItems()` 读取当前 server 的设置项，
    渲染到设置页「插件设置」分区并纳入左侧搜索索引。
 
+### 插件展示名（settings 二级目录消费）
+
+1. `capabilities.forServer(socket).resolvePluginDisplayNames(ids, { refreshCatalog? })` 返回 `pluginId → 本地化显示名`；
+2. 解析顺序：已加载的 per-server catalog（`catalogById[id].name`，已按当前语言投影）→ 自带插件静态 manifest（`/plugins/<id>/manifest.json` 的 `display.locales`）；
+3. 未命中的插件 id 不出现在结果中，调用方回退 `pluginId`；解析失败只告警，不影响渲染；
+4. `refreshCatalog: true` 时，未命中的插件会先触发一次幂等 catalog 刷新再重查（服务端安装的插件由此拿到显示名）。
+
+实现：`application/pluginDisplayNames.ts`（`internal/pluginDisplayNameAccess.ts` 为根入口转发）。
+
+### 插件发送类型（composer 下拉消费）
+
+1. 插件在 `apply` 内调用 `ctx.messageTypes.register({ domain, label, order?, component? })`（需 `ui` 权限）；
+2. `createMessageTypesService` 过三道闸：形状（`domain`/`label` 非空）、**manifest 声明一致性**
+   （必须在 runtime entry 的 `providesDomains[].domain` 中）、组件齐备；任一不通过则拒绝注册并记警告；
+3. 最终输入组件由宿主统一写入 domains 绑定（组件单一来源），发送类型注册表只存元数据；
+4. `domainRegistryStore` 把注册表投影为响应式 `messageTypes`；
+5. `getAvailableMessageDomains()` 只返回「内置 Core 域 + 已注册的发送类型」，
+   目录里的 `providesDomains` 不再参与显示判定（注册即显示）。
+
 ## 主要文件
 
 - API：`src/features/plugins/api.ts`
@@ -109,6 +131,10 @@
   - 安装态 selectors：`src/features/plugins/presentation/store/pluginInstallSelectors.ts`
 - 注册表 store：`src/features/plugins/presentation/store/domainRegistryStore.ts`
 - 设置项注册表（纯数据）：`src/features/plugins/runtime/pluginSettingsRegistry.ts`
+- 插件展示名解析：`src/features/plugins/application/pluginDisplayNames.ts`
+- 发送类型注册表（纯数据）：`src/features/plugins/runtime/messageTypesRegistry.ts`
+- 宿主 UI 扩展点注册中心（工具栏 + 浮层）：`src/features/plugins/presentation/hostBridge/pluginUiHost.ts`
+- 宿主能力 provider 槽位：`src/features/plugins/runtime/hostProviders.ts`
 - 运行时编排：`src/features/plugins/presentation/runtime/pluginRuntime.ts`
 
 ## 公共 API 设计约定
@@ -121,6 +147,10 @@
 - 运行时只读查询统一使用 `capabilities.forServer(serverSocket).getRuntimeCapabilities()`，避免把普通查询函数命名成 Vue composable。
 - 插件向宿主 UI 的注册（overlay / 工具栏 / 设置项）统一走 `ctx.ui`（`ui` 权限门控）；设置项注册表按 server 隔离，
   跨 feature 只读消费入口为 `capabilities.forServer(serverSocket).listPluginSettingsItems()`。
+- 发送类型注册走 `ctx.messageTypes`（同样由 `ui` 权限门控）：宿主 composer 下拉的唯一插件数据源，
+  跨 feature 只读消费入口为 `capabilities.forServer(serverSocket).getAvailableMessageDomains()`。
+- 工具栏动作与全局浮层的注册表由 plugins 自持（`presentation/hostBridge/pluginUiHost.ts`），
+  宿主页面经 `bindOverlayMount` / `toolbarActions` 绑定，跨 feature 入口为 `@/features/plugins/api`。
 - 稳定性修复不应顺手扩大公共 API：事件订阅、typed config/preferences、publisher trust、catalog 搜索/分页等能力需要单独设计与计划，避免把内部 store 或命令细节泄漏为跨 feature 契约。
 
 ## 相关文档

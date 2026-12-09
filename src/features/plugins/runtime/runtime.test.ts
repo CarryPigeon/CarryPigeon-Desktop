@@ -162,6 +162,77 @@ describe("applyPlugin", () => {
     expect(server.settingsRegistry.list()).toEqual([]);
   });
 
+  it("ctx.messageTypes 按权限注入：ui 权限可见，未授权为 undefined", async () => {
+    const server = makeServer();
+    const seen: Array<unknown> = [];
+    const mk = (id: string) => ({
+      name: id,
+      // 声明为可选依赖：未注入时保持 undefined（与 legacy 投影的语义一致）。
+      inject: { messageTypes: { required: false } },
+      apply(ctx: Context) {
+        seen.push(ctx.messageTypes);
+      },
+    });
+
+    await applyPlugin(
+      server.ctx,
+      { serverSocket: "srv", registry: server.registry, messageTypesRegistry: server.messageTypesRegistry },
+      runtimeOf("with-ui", { permissions: ["ui"] }),
+      mk("with-ui"),
+    );
+    await applyPlugin(
+      server.ctx,
+      { serverSocket: "srv", registry: server.registry, messageTypesRegistry: server.messageTypesRegistry },
+      runtimeOf("no-ui", { permissions: [] }),
+      mk("no-ui"),
+    );
+
+    expect(seen[0]).toBeDefined();
+    expect(seen[1]).toBeUndefined();
+  });
+
+  it("必需依赖 messageTypes 但缺 ui 权限时 apply 立即失败", async () => {
+    const server = makeServer();
+    const plugin = {
+      name: "need-message-types",
+      inject: ["messageTypes"],
+      apply(ctx: Context) {
+        void ctx.messageTypes;
+      },
+    };
+    await expect(
+      applyPlugin(
+        server.ctx,
+        { serverSocket: "srv", registry: server.registry, messageTypesRegistry: server.messageTypesRegistry },
+        runtimeOf("need-message-types", { permissions: [] }),
+        plugin,
+      ),
+    ).rejects.toThrow(/lacks permission/);
+  });
+
+  it("ctx.messageTypes.register 写入 server 注册表，fiber 销毁后自动反注册", async () => {
+    const server = makeServer();
+    const plugin = {
+      name: "mt-p",
+      inject: ["messageTypes"],
+      apply(ctx: Context) {
+        ctx.messageTypes?.register({ domain: "d", label: "D", component: RENDERER });
+      },
+    };
+
+    const applied = await applyPlugin(
+      server.ctx,
+      { serverSocket: "srv", registry: server.registry, messageTypesRegistry: server.messageTypesRegistry },
+      runtimeOf("mt-p", { permissions: ["ui"] }),
+      plugin,
+    );
+
+    expect(server.messageTypesRegistry.list().map((item) => item.domain)).toEqual(["d"]);
+
+    await applied.dispose();
+    expect(server.messageTypesRegistry.list()).toEqual([]);
+  });
+
   it("未装配 settingsRegistry 时 registerSettingsItem 为 no-op（不抛错）", async () => {
     const server = makeServer();
     const plugin = {

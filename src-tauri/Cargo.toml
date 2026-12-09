@@ -18,9 +18,18 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [build-dependencies]
 tauri-build = { version = "2.7.1", features = [] }
 
+[features]
+# 正式构建必须启用 custom-protocol：tauri-macros 的 generate_context! 用
+# `dev: cfg!(not(feature = "custom-protocol"))` 决定 WebView 加载「内嵌 dist 资源」
+# 还是「devUrl(http://localhost:1420)」。未启用时 release 二进制会连开发服务器，
+# 表现为窗口内「无法访问此页面 / localhost 拒绝连接」。
+# Tauri CLI（pnpm run tauri build）会自动传入 tauri/custom-protocol；
+# 手动构建请用 `cargo build --release --features custom-protocol`。
+custom-protocol = ["tauri/custom-protocol"]
+
 [dependencies]
 # tokio
-tokio = { version = "1.48.0", features = ["rt-multi-thread", "sync", "net", "io-util", "time", "macros", "fs"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "sync", "net", "io-util", "time", "macros", "fs"] }
 
 # tauri
 # 以下 crate 版本须与 npm 侧 @tauri-apps/* 的 major/minor 保持一致，否则 tauri build 直接报版本不匹配
@@ -44,11 +53,21 @@ serde = "1.0.228"
 serde_json = "1.0.145"
 
 # 数据库orm
-sea-orm = { version = "2.0.0-rc.22", features = [ "sqlx-sqlite", "runtime-tokio-native-tls", "macros" ] }
+# 关闭默认特性：sea-orm 的 default 会启用 with-chrono / with-time / with-uuid /
+# with-rust_decimal / with-json，其中 with-chrono 会经 sea-query-sqlx / sqlx 拉入
+# 已停止维护的 chrono（RUSTSEC-2026-0543，无安全升级版本）。
+# 本仓只用 SeaORM 的原生 SQL 能力（Statement / Value / QueryResult），不做实体类型映射，
+# 故按需显式启用：SQLite 驱动、tokio + native-tls 运行时、宏、SQLite 3.35+ RETURNING 优化。
+sea-orm = { version = "2.0.0-rc.22", default-features = false, features = [
+    "sqlx-sqlite",
+    "runtime-tokio-native-tls",
+    "macros",
+    "sqlite-use-returning-for-3_35",
+] }
 
 # 错误处理
 anyhow = "1"
-aes-gcm = "0.10.3"
+aes-gcm = "0.11.1"
 keyring = "4.2.0"
 keyring-core = "1.0.0"
 
@@ -65,13 +84,13 @@ tokio-native-tls = "0.3.1"
 # 48.0.5 起修复 RUSTSEC-2026-0325 / 0326 / 0327（wasmtime GC 与 component 回调缺陷）
 # 48.0.6 起修复 RUSTSEC-2026-0353 ~ 0364（component-model / async 相关 panic 与资源限制缺陷）
 # 48.0.7 起修复 RUSTSEC-2026-0378 / 0379（component-model stream 类型混淆与 aarch64 Cranelift br_table 缺陷）
-wasmtime = { version = "48.0.7", features = ["component-model"] }
+wasmtime = { version = "51.0.0", features = ["component-model"] }
 hex = "0.4.3"
 getrandom = "0.4.2"
 
 # zip 解压（插件包安装）
 # 9.0.4 起修复 RUSTSEC-2026-0367 / 0368 / 0369（解压时 SUID/SGID 保留、符号链接目标与权限穿越）
-zip = "9.0.4"
+zip = "9.9.0"
 async-trait = "0.1.89"
 
 # 国际化
@@ -79,11 +98,14 @@ rust-i18n = "4.1.0"
 cpal = "0.18.1"
 
 # WebRTC P2P
-webrtc = "0.17.1"
+webrtc = "0.21.2"
+# webrtc 0.21 只是 rtc 之上的异步门面：RTP 包、MediaStreamTrack、编解码器等
+# 类型由 rtc 提供（webrtc 未完整 re-export），故显式依赖同一版本。
+rtc = "0.21.2"
 opus-wave = "3.0.1"
 
 # 信令 WebSocket
-tokio-tungstenite = { version = "0.29.0", features = ["native-tls"] }
+tokio-tungstenite = { version = "0.30.0", features = ["native-tls"] }
 
 # 自定义表情（emoji 模块）
 image = { version = "0.25", default-features = false, features = ["gif", "png"] }
@@ -91,7 +113,7 @@ uuid = { version = "1", features = ["v4"] }
 gif = "0.14"
 
 # 截图
-xcap = "0.5"
+xcap = "0.9.11"
 
 [dev-dependencies]
 tempfile = "3"

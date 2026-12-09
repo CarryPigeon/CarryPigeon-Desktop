@@ -13,6 +13,9 @@ import MonoTag from "@/shared/ui/MonoTag.vue";
 import type { PluginCatalogEntryLike } from "@/features/plugins/domain/types/pluginTypes";
 import { resolveLatestPluginCatalogVersion } from "@/features/plugins/domain/types/pluginTypes";
 import { usePluginsServerWorkspace } from "@/features/plugins/integration/serverWorkspace";
+import { getPluginsCapabilities } from "@/features/plugins/api";
+import { isNoServerKey, normalizeServerKey } from "@/shared/serverKey";
+import { createLogger } from "@/shared/utils/logger";
 import { createPluginContext } from "@/features/plugins/presentation/composables/usePluginContext";
 import { runPluginTask } from "@/features/plugins/presentation/composables/usePluginTaskRunner";
 import ErrorBoundary from '@/shared/ui/ErrorBoundary.vue';
@@ -21,6 +24,7 @@ type PluginCatalogViewEntry = PluginCatalogEntryLike;
 const route = useRoute();
 const router = useRouter();
 const { t } = useI18n();
+const logger = createLogger("PluginDetailPage");
 
 /**
  * 从路由参数中读取插件 id。
@@ -48,7 +52,24 @@ function computePlugin(): PluginCatalogViewEntry | null {
 
 const plugin = computed(computePlugin);
 const usageText = computed(() => String(plugin.value?.usage ?? "").trim());
-const showSettings = computed(() => Boolean(plugin.value?.showSettings));
+
+/**
+ * 插件详情页是否提供「打开设置」入口。
+ *
+ * 说明（注册即显示）：入口以**运行时注册**为准——只有该插件在当前 server 真正注册了
+ * 设置项（`ctx.ui.registerSettingsItem`）才显示入口；manifest 的 `display.showSettings`
+ * 仅是展示元数据，不再作为显示门槛。
+ *
+ * @returns 存在注册设置项时为 `true`。
+ */
+const showSettings = computed(() => {
+  const key = normalizeServerKey(String(serverSocket.value ?? "").trim());
+  if (isNoServerKey(key)) return false;
+  return getPluginsCapabilities()
+    .forServer(key)
+    .listPluginSettingsItems()
+    .some((item) => item.pluginId === pluginId.value);
+});
 
 /**
  * 获取当前插件的已安装状态。
@@ -127,6 +148,14 @@ function handleDisablePlugin(): void {
 async function ensureData(): Promise<void> {
   if (!serverSocket.value) return;
   await Promise.all([refreshServerInfo(), refreshCatalog(), refreshInstalled()]);
+  // 运行时注册信息（设置项）依赖插件运行时已加载：入口判定是「注册即显示」。
+  const key = normalizeServerKey(String(serverSocket.value ?? "").trim());
+  if (isNoServerKey(key)) return;
+  try {
+    await getPluginsCapabilities().forServer(key).ensureRuntimeLoaded();
+  } catch (error) {
+    logger.warn("Action: plugins_detail_runtime_load_failed", { key, error: String(error) });
+  }
 }
 
 /**

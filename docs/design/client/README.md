@@ -13,6 +13,7 @@
 7. `docs/design/client/PLUGIN-INSTALL-UPDATE.md`
 8. `docs/design/client/PLUGIN-UI-EXTENSIONS.md`
 9. `docs/design/client/VOICE-CALL-DESIGN.md`
+10. `docs/design/client/SETTINGS-PLUGIN-SUBDIR-SEARCH.md`
 
 ## 真源分工（避免重复）
 
@@ -22,6 +23,7 @@
 - `app://` URL 规则：`APP-URL-SPEC.md`
 - 资源引用最佳实践：`PLUGIN-ASSET-USAGE.md`
 - 安装/更新策略：`PLUGIN-INSTALL-UPDATE.md`
+- 设置页插件二级目录与插件设置搜索：`SETTINGS-PLUGIN-SUBDIR-SEARCH.md`
 
 ## 维护约定
 

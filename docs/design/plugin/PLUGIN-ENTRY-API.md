@@ -40,14 +40,19 @@ export function apply(ctx: Context): void {
 | `ctx.storage` | 始终 | `get/set`（按 serverId + pluginId 隔离） |
 | `ctx.domains` | 始终 | `renderer/composer/contract` 注册 |
 | `ctx.ui` | `ui` | `mountOverlay` / `registerToolbarAction` / `registerSettingsItem` |
+| `ctx.messageTypes` | `ui` | `register`：注册宿主发送类型（消息类型下拉项） |
 | `ctx.network` | `network`（跨源另需 `network:external`） | 受控 `fetch`（支持 `@secret()` 头引用与 `timeoutMs`） |
 | `ctx.secrets` | `secrets` | 密钥保管箱：`set/status/clear`（keyring 代持，只写不读） |
 | `ctx.messages` | `messages:read` / `messages:send` | 当前频道读取 + 发送 |
 | `ctx.ipc` | `invoke` / `events` | 受前缀白名单约束的 `invoke` / `onEvent` |
 
 生命周期：
-- 注册型资源（renderer/composer/overlay/toolbar/settings item/事件订阅）随插件 fiber 自动释放；
+- 注册型资源（renderer/composer/overlay/toolbar/settings item/发送类型/事件订阅）随插件 fiber 自动释放；
 - 其他清理用 `ctx.on("dispose", fn)` 或 `ctx.effect(() => dispose)`。
+
+**统一「注册即显示」口径**：工具栏、发送类型、设置项三类宿主 UI 扩展点，
+都只以「插件在运行时成功调用对应能力服务完成注册」作为显示依据；
+manifest / 目录里的声明字段仅作元数据与校验，不决定宿主是否显示。
 
 ### 3.1 插件文案与工具栏动作
 
@@ -67,7 +72,7 @@ ctx.ui?.registerToolbarAction({
 
 ### 3.2 设置项注册（`ctx.ui.registerSettingsItem`）
 
-宿主设置页会为每个**已启用**插件聚合一个「插件设置」分区，并提供统一的左侧搜索（可搜到插件设置项的标题/说明/关键词）。插件只提供「元数据 + 控件组件」，卡片外壳、分组与错误边界由宿主负责。
+宿主设置页会为每个**已启用**插件聚合一个「插件设置」分区，并在左栏提供**按插件区分的二级目录**与统一的左侧搜索（可搜到插件设置项的标题/说明/关键词，也能搜到插件本身）。插件只提供「元数据 + 控件组件」，卡片外壳、分组与错误边界由宿主负责。
 
 ```ts
 import { defineComponent, h, ref } from "vue";
@@ -102,9 +107,45 @@ export function apply(ctx: Context) {
 - **作用域**：设置项归属「当前 server」——只在注册它的 server 运行时内可见；停用/卸载插件或切换 server 后立即从设置页与搜索结果中消失。
 - **id**：`^[A-Za-z0-9._:-]{1,64}$`；同插件内重复注册视为替换（旧的反注册函数不会误删新项）；单插件最多 **20** 项，超出忽略并记日志。
 - **文案**：`title` / `description` 接受字符串或返回字符串的无副作用回调。插件应在回调中读取 `ctx.server.lang` 以跟随语言切换；宿主不翻译插件文本，仅用于展示与搜索。`keywords` 仍可同时提供中英文同义词。
+- **展示名**：二级目录与分组卡标题用插件**显示名**（取自 manifest `display.locales` / 服务端 catalog），未声明时回退 `pluginId`——插件无需为设置项额外声明展示名。
+- **搜索**：搜索索引同时收录插件设置项与插件分组条目（标题为显示名），因此搜插件名也能定位到该插件的设置分组。
 - **持久化**：设置项自身的取值请用 `ctx.storage`（按 serverId + pluginId 隔离），宿主不保存插件设置值；敏感值（如 API Key）应经 `ctx.secrets` 写入系统凭据管理器，绝不落 KV 存储。
 - **兼容性**：旧宿主可能没有 `registerSettingsItem`，即使存在也可能只支持字符串文案。面向旧宿主发布的插件应保留字符串输入并检查方法是否存在；使用文案回调的独立发布包应声明相应的 `min_host_version`。
 - **样例**：内置 `ai-summary` 插件用该能力提供「AI 摘要后端」与「AI 服务提供方」两组设置项。
+
+### 3.3 发送类型注册（`ctx.messageTypes.register`）
+
+聊天输入区的「消息类型」下拉只显示**插件在运行时注册过的** domain。插件需要同时满足两点才会出现：
+
+1. 在 `apply` 内调用 `ctx.messageTypes.register({ domain, label, ... })` 完成注册；
+2. manifest 的 `provides_domains` 声明了同一个 `domain`（严格一致：任一不满足则不显示）。
+
+`ctx.domains.composer` 只负责「该 domain 的输入组件」，**不构成显示条件**。
+
+```ts
+const composer = defineComponent({ ... });
+
+ctx.domains.composer("markdown", composer);
+
+// 发送类型注册（注册即显示）：注册后才会出现在输入区的类型下拉中。
+ctx.messageTypes?.register({
+  domain: "markdown",                        // 必须是 manifest provides_domains 中声明的 domain
+  label: () => ctx.server.lang === "en_us" ? "Markdown" : "Markdown",
+  domainVersion: "1",                        // 缺省取 manifest 声明值
+  order: 10,                                 // 越小越靠前
+  component: composer,                       // 缺省时回退到 ctx.domains.composer 已绑定的组件
+});
+```
+
+约定与边界：
+
+- **权限**：需要 manifest 声明 `ui` 权限（与工具栏、设置项同一档宿主 UI 扩展点权限）。
+- **组件单一来源**：最终生效的输入组件由宿主统一写入 domain 绑定，因此凡在下拉中的 domain，
+  宿主渲染侧一定能取到组件，不会落进「无可用输入组件」的降级提示。
+- **作用域**：发送类型归属「当前 server」，停用/卸载插件或切换 server 后立即从下拉消失。
+- **上限**：单插件最多 **10** 个发送类型，超出忽略并记日志。
+- **兼容性**：v1 契约插件没有该能力；宿主会为其静态 `composers` 合成等价注册，
+  但仍受 manifest 声明一致性约束。面向旧宿主发布的插件应检查方法是否存在。
 
 ## 4. 兼容性边界
 

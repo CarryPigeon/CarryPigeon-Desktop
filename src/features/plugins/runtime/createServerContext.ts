@@ -8,6 +8,10 @@
 import { Context } from "@cordisjs/core";
 import { createLogger } from "@/shared/utils/logger";
 import { createDomainsRegistry, type DomainsRegistry } from "./domainsRegistry";
+import {
+  createPluginMessageTypesRegistry,
+  type PluginMessageTypesRegistry,
+} from "./messageTypesRegistry";
 import { createPluginSettingsRegistry, type PluginSettingsRegistry } from "./pluginSettingsRegistry";
 import { createServerService } from "./services/server";
 
@@ -31,6 +35,8 @@ export type ServerRuntime = {
   registry: DomainsRegistry;
   /** 共享插件设置项注册表（供设置页「插件设置」分区消费）。 */
   settingsRegistry: PluginSettingsRegistry;
+  /** 共享插件发送类型注册表（供宿主发送类型下拉消费）。 */
+  messageTypesRegistry: PluginMessageTypesRegistry;
   /** 销毁整棵 server runtime（级联清理全部插件 fiber）。 */
   dispose(): Promise<void>;
 };
@@ -42,6 +48,7 @@ export function createServerRuntime(options: ServerRuntimeOptions): ServerRuntim
   const ctx = new Context();
   const registry = createDomainsRegistry();
   const settingsRegistry = createPluginSettingsRegistry(options.serverSocket);
+  const messageTypesRegistry = createPluginMessageTypesRegistry(options.serverSocket);
   ctx.set(
     "server",
     createServerService({
@@ -78,6 +85,7 @@ export function createServerRuntime(options: ServerRuntimeOptions): ServerRuntim
     ctx,
     registry,
     settingsRegistry,
+    messageTypesRegistry,
     async dispose(): Promise<void> {
       try {
         ctx.scope.dispose();

@@ -8,6 +8,8 @@
  * - `chat/presentation/*`、`chat/application/*`、`chat/domain/*`、`chat/data/*` 与各子域内部目录都属于 feature 内部边界，不作为跨 feature 稳定入口。
  */
 
+import { registerPluginHostProviders } from "@/features/plugins/api";
+import { chatPluginMessagesBridge } from "@/features/chat/presentation/plugins/chatPluginMessagesBridge";
 import { createMessageFlowCapabilities } from "../message-flow/api";
 import { createRoomGovernanceCapabilities } from "../room-governance/api";
 import { createRoomSessionCapabilities } from "../room-session/api";
@@ -96,16 +98,19 @@ export function getChatCapabilities(): ChatCapabilities {
 }
 
 /**
- * 通用插件 UI 挂载点（Task 4）。
+ * 注册 chat 提供的插件宿主能力（当前频道消息读取）。
  *
  * 说明：
- * - `chatPluginUiBridge` 实现 `PluginUiBridge`，供插件运行时注入；
- * - `toolbarActions` 为工具栏动作响应式列表，`PluginToolbarSlot` 渲染它；
- * - `bindOverlayMount` 由宿主页面（ChatCenter）在挂载/卸载时注入/置空：浮层注册表在桥中，
- *   宿主重挂载时会把既有插件浮层注册重放到新宿主实例（页面切换后插件入口不失效）。
- * 这些符号经 chat 公共 API 透出，供 plugins 等跨 feature 消费。
+ * - 插件的宿主 UI 扩展点（工具栏动作 / 浮层）已下沉到 plugins feature 自持，
+ *   chat 不再是这些符号的出口；
+ * - 「读取当前频道消息」依赖 chat 视图状态，无法下沉，故由 chat 在**应用级装配点**
+ *   主动注册给插件运行时（避免 plugins 反向 import chat）。
+ *
+ * @returns 反注册函数。
  */
-export { chatPluginUiBridge, toolbarActions, bindOverlayMount } from "@/features/chat/presentation/plugins/chatPluginUiBridge";
+export function registerChatPluginMessagesProvider(): () => void {
+  return registerPluginHostProviders({ messages: chatPluginMessagesBridge });
+}
 
 /**
  * 插件频道消息读取桥（`host.messages`，"messages:read" 权限门控）。
@@ -113,4 +118,4 @@ export { chatPluginUiBridge, toolbarActions, bindOverlayMount } from "@/features
  * 说明：插件只能读取**当前频道**已载入的消息；`loadMoreHistory` 由插件在用户显式动作下调用。
  * 这些符号经 chat 公共 API 透出，供 plugins 运行时注入，避免 plugins 直接接触 chat 内部 store。
  */
-export { chatPluginMessagesBridge } from "@/features/chat/presentation/plugins/chatPluginMessagesBridge";
+export { chatPluginMessagesBridge };

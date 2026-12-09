@@ -17,7 +17,7 @@ import type {
 } from "@/features/plugins/domain/types/pluginRuntimeTypes";
 import type { PluginRuntimeEntry } from "@/features/plugins/domain/types/pluginTypes";
 import { createPluginRuntimeError } from "@/features/plugins/presentation/runtime/pluginRuntimeError";
-import type { PluginDomainsService } from "./types";
+import type { PluginDomainsService, PluginMessageTypesService } from "./types";
 
 /** v1 插件模块原始形状（`import()` 命名空间）。 */
 export type PluginRuntimeModuleV1 = {
@@ -60,13 +60,26 @@ export function normalizeContracts(raw: unknown): Array<{ domain: string; domain
 
 /**
  * 把 v1 模块注册的 renderers / composers / contracts 写入 Cordis `domains` 服务。
+ *
+ * 说明：v1 契约没有「发送类型服务」，因此这里为每个 legacy composer **合成**一次
+ * 等价的发送类型注册（`label` 回退为 domain 字符串），仍走 G2（manifest 声明一致性）
+ * 与 G3（组件齐备）闸门——manifest 未声明的 v1 domain 同样不显示。
+ *
+ * @param domains Cordis domain 注册服务。
+ * @param mod v1 模块命名空间。
+ * @param messageTypes 发送类型注册服务（缺省表示插件无 `ui` 权限，未注入该服务）。
  */
-function registerLegacyDomains(domains: PluginDomainsService, mod: PluginRuntimeModuleV1): void {
+function registerLegacyDomains(
+  domains: PluginDomainsService,
+  mod: PluginRuntimeModuleV1,
+  messageTypes?: PluginMessageTypesService,
+): void {
   for (const [domain, component] of Object.entries(normalizeComponentRecord(mod.renderers))) {
     domains.renderer(domain, component);
   }
   for (const [domain, component] of Object.entries(normalizeComponentRecord(mod.composers))) {
     domains.composer(domain, component);
+    messageTypes?.register({ domain, label: domain, component });
   }
   for (const contract of normalizeContracts(mod.contracts)) {
     domains.contract(contract);
@@ -160,12 +173,13 @@ export function legacyToCordis(mod: PluginRuntimeModuleV1, runtime: PluginRuntim
     messages: { required: false },
     ui: { required: false },
     ipc: { required: false },
+    messageTypes: { required: false },
   };
   return {
     name: `legacy:${runtime.pluginId}@${runtime.version}`,
     inject,
     apply(ctx: Context) {
-      registerLegacyDomains(ctx.domains, mod);
+      registerLegacyDomains(ctx.domains, mod, ctx.messageTypes);
       const legacyContext = buildLegacyContext(ctx, runtime);
       const result = mod.activate?.(legacyContext);
       if (result && typeof (result as PromiseLike<unknown>).then === "function") {

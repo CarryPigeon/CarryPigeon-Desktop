@@ -15,6 +15,7 @@ import type {
   PluginChannelHistoryLoadResult,
   PluginComposerPayload,
   PluginCurrentChannelMessagesSnapshot,
+  PluginMessageTypeInput,
   PluginMessagesApi,
   PluginOverlayMountHandle,
   PluginRuntimeContract,
@@ -111,6 +112,17 @@ export type PluginDomainsService = {
   contract(contract: PluginRuntimeContract): void;
 };
 
+/**
+ * 发送类型注册能力（宿主 composer 的消息类型下拉项）。
+ *
+ * 说明：
+ * - 只有通过该服务注册的 domain 才可能出现在宿主发送类型下拉中；
+ * - 宿主在注册时校验 manifest 声明一致性，并统一把输入组件写入 domains 绑定。
+ */
+export type PluginMessageTypesService = {
+  register(input: PluginMessageTypeInput): () => void;
+};
+
 declare module "@cordisjs/core" {
   interface Context {
     /** 服务器上下文（宿主始终注入）。 */
@@ -127,6 +139,8 @@ declare module "@cordisjs/core" {
     messages?: PluginMessagesService;
     /** 全局 UI 能力（`ui` 权限门控）。 */
     ui?: PluginUiService;
+    /** 发送类型注册能力（`ui` 权限门控）。 */
+    messageTypes?: PluginMessageTypesService;
     /** 受限 IPC 能力（`invoke` / `events` 权限门控）。 */
     ipc?: PluginIpcService;
   }

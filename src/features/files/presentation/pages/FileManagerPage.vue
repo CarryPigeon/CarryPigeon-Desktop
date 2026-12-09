@@ -166,7 +166,7 @@ async function handleDownload(file: FileRecord): Promise<void> {
   const url = buildFileDownloadUrl(socket, file.shareKey);
   if (url) {
     try {
-      await downloadFile(url, token, socket);
+      await downloadFile(url, token, socket, file.filename);
       logger.info("Action: api_file_download_completed", { fileId: file.id });
     } catch (e) {
       logger.error("Action: api_file_download_failed", { error: String(e) });

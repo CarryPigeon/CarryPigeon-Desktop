@@ -1,5 +1,6 @@
 const messages = {
   zh_cn: {
+    typeLabel: "Markdown",
     edit: "继续编辑",
     preview: "预览",
     bold: "加粗",
@@ -13,6 +14,7 @@ const messages = {
     send: "发送（Ctrl/⌘ + Enter）",
   },
   en_us: {
+    typeLabel: "Markdown",
     edit: "Continue editing",
     preview: "Preview",
     bold: "Bold",

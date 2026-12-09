@@ -13,7 +13,7 @@ import { describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import { Comment, defineComponent, h, nextTick, Text, type VNode } from "vue";
 import { createI18n } from "vue-i18n";
-import type { ToolbarAction } from "@/features/plugins/api-types";
+import type { PluginRegisteredToolbarAction, ToolbarAction } from "@/features/plugins/api-types";
 import { toast } from "@/shared/utils/toast";
 import PluginToolbarSlot from "./PluginToolbarSlot.vue";
 import slotSource from "./PluginToolbarSlot.vue?raw";
@@ -50,14 +50,25 @@ const TButtonStub = defineComponent({
 /** 测试图标。 */
 const TestIcon = defineComponent({ render: () => h("i", { class: "test-icon" }) });
 
+/**
+ * 把插件动作包装成宿主注册记录（归属信息由宿主注入）。
+ *
+ * @param action - 插件声明的动作。
+ * @param seq - 宿主注册序号（用于唯一渲染 key）。
+ * @returns 宿主注册记录。
+ */
+function registered(action: ToolbarAction, seq = 1): PluginRegisteredToolbarAction {
+  return { ...action, pluginId: "test-plugin", serverSocket: "srv-test", seq };
+}
+
 /** 两个动作：order 故意乱序，用于校验排序。 */
-const actions = [
-  { id: "later", label: "later", icon: defineComponent({ render: () => h("i", { class: "icon-later" }) }), order: 62, onClick: () => {} },
-  { id: "earlier", label: "earlier", icon: defineComponent({ render: () => h("i", { class: "icon-earlier" }) }), order: 61, onClick: () => {} },
+const actions: PluginRegisteredToolbarAction[] = [
+  registered({ id: "later", label: "later", icon: defineComponent({ render: () => h("i", { class: "icon-later" }) }), order: 62, onClick: () => {} }),
+  registered({ id: "earlier", label: "earlier", icon: defineComponent({ render: () => h("i", { class: "icon-earlier" }) }), order: 61, onClick: () => {} }, 2),
 ];
 
 /** 挂载工具栏插槽。 */
-function mountSlot(slotActions: ToolbarAction[] = actions) {
+function mountSlot(slotActions: PluginRegisteredToolbarAction[] = actions) {
   const i18n = createI18n({
     legacy: false,
     locale: "zh_cn",
@@ -75,7 +86,7 @@ function mountSlot(slotActions: ToolbarAction[] = actions) {
 
 /** 挂载只含图标入口的工具栏插槽。 */
 function mountIconOnlySlot(label = "", ariaLabel?: ToolbarAction["ariaLabel"]) {
-  return mountSlot([{ id: "theme.cycle", label, ariaLabel, icon: TestIcon, order: 1, onClick: () => {} }]);
+  return mountSlot([registered({ id: "theme.cycle", label, ariaLabel, icon: TestIcon, order: 1, onClick: () => {} })]);
 }
 
 describe("PluginToolbarSlot", () => {
@@ -115,7 +126,7 @@ describe("PluginToolbarSlot", () => {
 
   it("带标签入口保留文本槽与标签文案", () => {
     const wrapper = mountSlot([
-      { id: "notice", label: " 公告 ", ariaLabel: " 查看群公告 ", icon: TestIcon, order: 1, onClick: () => {} },
+      registered({ id: "notice", label: " 公告 ", ariaLabel: " 查看群公告 ", icon: TestIcon, order: 1, onClick: () => {} }),
     ]);
     const button = wrapper.find("button");
     expect(button.classes()).toContain("stub-has-text");
@@ -144,8 +155,8 @@ describe("PluginToolbarSlot", () => {
 
   it("空白或失败的插件名称回退到可见文本或宿主通用文案", () => {
     const wrapper = mountSlot([
-      { id: "voice-call.audio", label: "", ariaLabel: "  ", onClick() {} },
-      { id: "foreign", label: "公告", ariaLabel: () => { throw Error("translation failed"); }, onClick() {} },
+      registered({ id: "voice-call.audio", label: "", ariaLabel: "  ", onClick() {} }),
+      registered({ id: "foreign", label: "公告", ariaLabel: () => { throw Error("translation failed"); }, onClick() {} }, 2),
     ]);
     expect(wrapper.findAll("button").map((button) => button.attributes("aria-label"))).toEqual(["插件", "公告"]);
     wrapper.unmount();
@@ -154,7 +165,7 @@ describe("PluginToolbarSlot", () => {
   it("点击失败时由宿主拼接插件提供的可访问名称", async () => {
     const warning = vi.spyOn(toast, "warning").mockImplementation(() => {});
     const wrapper = mountSlot([
-      { id: "foreign", label: "", ariaLabel: () => "打开面板", onClick: async () => { throw Error("failed"); } },
+      registered({ id: "foreign", label: "", ariaLabel: () => "打开面板", onClick: async () => { throw Error("failed"); } }),
     ]);
     try {
       await wrapper.get("button").trigger("click");
@@ -174,7 +185,7 @@ describe("PluginToolbarSlot", () => {
 
   it("点击入口透传当前聊天上下文", async () => {
     const calls: unknown[] = [];
-    const wrapper = mountSlot([{ id: "a", label: "", order: 1, onClick: (ctx) => calls.push(ctx) }]);
+    const wrapper = mountSlot([registered({ id: "a", label: "", order: 1, onClick: (ctx) => calls.push(ctx) })]);
 
     await wrapper.find("button").trigger("click");
     expect(calls).toEqual([{ channelId: "c1" }]);

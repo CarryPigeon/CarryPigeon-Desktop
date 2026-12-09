@@ -4,12 +4,14 @@
  * @description 表情选择面板：收藏 Tab（自定义表情） + Emoji Tab（标准 Unicode Emoji）。
  */
 
-import { ref, reactive, onMounted, watch } from "vue";
-import { convertFileSrc } from "@tauri-apps/api/core";
+import { ref, reactive, onMounted, onBeforeUnmount, watch } from "vue";
 import { invokeTauri } from "@/shared/tauri/invokeClient";
 import { TAURI_COMMANDS } from "@/shared/tauri/commands";
 import { useI18n } from "vue-i18n";
 import { createLogger } from "@/shared/utils/logger";
+import { readLocalFileAsBlob } from "@/shared/utils/readLocalFileAsBlob";
+import { toast } from "@/shared/utils/toast";
+import AppIcon from "@/shared/ui/AppIcon.vue";
 import "emoji-picker-element";
 import { uploadFile } from "@/features/chat/message-flow/upload/presentation/runtime/fileUploadStore";
 
@@ -25,8 +27,42 @@ const emit = defineEmits<{
 const { t } = useI18n();
 const logger = createLogger("sticker");
 
+/** 收藏表情条目（与 Rust 侧 EmojiEntry 的 camelCase 序列化字段对应）。 */
+type StickerEntry = { id: string; name: string; filePath: string; isAnimated: boolean };
+
+/** 扩展名 -> MIME 映射（与上传控件 accept 列表一致）。 */
+const MIME_BY_EXT: Record<string, string> = {
+  gif: "image/gif",
+  png: "image/png",
+  apng: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  avif: "image/avif",
+};
+
+/**
+ * 取文件扩展名（小写，不含点）。
+ *
+ * @param filePath - 表情相对路径或文件名。
+ * @returns 小写扩展名；缺失时回退 `png`。
+ */
+function extOf(filePath: string): string {
+  return filePath.split(".").pop()?.toLowerCase() ?? "png";
+}
+
+/**
+ * 推断表情图片的 MIME 类型。
+ *
+ * @param filePath - 表情相对路径或文件名。
+ * @returns MIME 字符串；未知扩展名回退 `image/png`。
+ */
+function mimeOf(filePath: string): string {
+  return MIME_BY_EXT[extOf(filePath)] ?? "image/png";
+}
+
 const activeTab = ref<"collection" | "emoji">("collection");
-const customEmojis = ref<Array<{ id: string; name: string; filePath: string; isAnimated: boolean }>>([]);
+const customEmojis = ref<StickerEntry[]>([]);
 const loading = ref(false);
 const uploading = ref(false);
 
@@ -43,6 +79,7 @@ async function loadEmojis(): Promise<void> {
     customEmojis.value = await invokeTauri(TAURI_COMMANDS.listCustomEmojis, { uid: props.currentUserId });
   } catch (e) {
     logger.error("Action: chat_sticker_load_failed", { error: String(e) });
+    toast.error(t("emoji_load_failed"));
   } finally {
     loading.value = false;
   }
@@ -58,25 +95,32 @@ function onEmojiPickerClick(e: Event): void {
   }
 }
 
-async function handleStickerClick(sticker: { id: string; name: string; filePath: string }): Promise<void> {
-  try {
-    const absPath = await invokeTauri<string>(TAURI_COMMANDS.getEmojiImagePath, { id: sticker.id });
-    const assetUrl = convertFileSrc(absPath, "asset");
-    const ext = sticker.filePath.split(".").pop()?.toLowerCase() ?? "png";
-    const mimeMap: Record<string, string> = {
-      gif: "image/gif", png: "image/png", apng: "image/png",
-      jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", avif: "image/avif",
-    };
-    const mime = mimeMap[ext] || "image/png";
+/**
+ * 读取表情图片字节。
+ *
+ * 走 `read_file_base64_chunk`（后端白名单已放行 custom-emoji 目录）而不是 asset 协议：
+ * asset 协议需要 tauri.conf.json 配 `app.security.assetProtocol.scope`，未配置时一律 403。
+ *
+ * @param sticker - 表情条目。
+ * @returns 图片 Blob。
+ */
+async function loadStickerBlob(sticker: StickerEntry): Promise<Blob> {
+  const absPath = await invokeTauri<string>(TAURI_COMMANDS.getEmojiImagePath, { id: sticker.id });
+  return readLocalFileAsBlob(absPath, mimeOf(sticker.filePath));
+}
 
-    const response = await fetch(assetUrl);
-    const blob = await response.blob();
-    const file = new File([blob], `${sticker.name}.${ext}`, { type: mime });
+async function handleStickerClick(sticker: StickerEntry): Promise<void> {
+  try {
+    const blob = await loadStickerBlob(sticker);
+    const file = new File([blob], `${sticker.name}.${extOf(sticker.filePath)}`, {
+      type: mimeOf(sticker.filePath),
+    });
 
     const result = await uploadFile(file);
     emit("select", result.shareKey);
   } catch (e) {
     logger.error("Action: chat_sticker_select_failed", { error: String(e) });
+    toast.error(t("emoji_send_failed"));
   }
 }
 
@@ -105,6 +149,7 @@ function handleAddClick(): void {
         uploadFilePath.value = tempPath;
       } catch (e) {
         logger.error("Action: chat_sticker_upload_prep_failed", { error: String(e) });
+        toast.error(t("emoji_upload_failed"));
         return;
       } finally {
         uploading.value = false;
@@ -136,6 +181,7 @@ async function handleUploadConfirm(): Promise<void> {
     await loadEmojis();
   } catch (e) {
     logger.error("Action: chat_sticker_upload_failed", { error: String(e) });
+    toast.error(t("emoji_upload_failed"));
   } finally {
     uploading.value = false;
   }
@@ -144,32 +190,73 @@ async function handleUploadConfirm(): Promise<void> {
 async function handleDeleteSticker(id: string): Promise<void> {
   try {
     await invokeTauri(TAURI_COMMANDS.deleteEmoji, { id, uid: props.currentUserId });
+    revokeImageUrl(id);
     await loadEmojis();
   } catch (e) {
     logger.error("Action: chat_sticker_delete_failed", { error: String(e) });
+    toast.error(t("delete_failed"));
   }
 }
 
+/** 缩略图 blob URL 缓存：id -> objectURL。 */
 const imageUrlCache = reactive<Record<string, string>>({});
+/** 正在解析中的缩略图任务，避免同一 id 并发重复读盘。 */
+const pendingImageUrls = new Map<string, Promise<string>>();
 
-async function resolveImageUrl(id: string): Promise<string> {
-  if (imageUrlCache[id]) return imageUrlCache[id];
-  try {
-    const absPath = await invokeTauri<string>(TAURI_COMMANDS.getEmojiImagePath, { id });
-    const url = convertFileSrc(absPath, "asset");
-    imageUrlCache[id] = url;
-    return url;
-  } catch {
-    return "";
-  }
+/**
+ * 释放某个表情的缩略图 blob URL。
+ *
+ * @param id - 表情 id。
+ * @returns 无返回值。
+ */
+function revokeImageUrl(id: string): void {
+  const url = imageUrlCache[id];
+  if (!url) return;
+  URL.revokeObjectURL(url);
+  delete imageUrlCache[id];
 }
 
-// Resolve all image URLs when emoji list changes
-watch(customEmojis, async (newEmojis) => {
-  for (const e of newEmojis) {
-    resolveImageUrl(e.id);
+/**
+ * 解析表情缩略图的可显示 URL（blob URL）。
+ *
+ * @param sticker - 表情条目。
+ * @returns 可用于 `<img src>` 的 URL；失败返回空字符串。
+ */
+async function resolveImageUrl(sticker: StickerEntry): Promise<string> {
+  const cached = imageUrlCache[sticker.id];
+  if (cached) return cached;
+  const pending = pendingImageUrls.get(sticker.id);
+  if (pending) return pending;
+
+  const task = (async (): Promise<string> => {
+    try {
+      const blob = await loadStickerBlob(sticker);
+      const url = URL.createObjectURL(blob);
+      imageUrlCache[sticker.id] = url;
+      return url;
+    } catch (e) {
+      logger.error("Action: chat_sticker_image_resolve_failed", { id: sticker.id, error: String(e) });
+      return "";
+    } finally {
+      pendingImageUrls.delete(sticker.id);
+    }
+  })();
+  pendingImageUrls.set(sticker.id, task);
+  return task;
+}
+
+// 表情列表变化时解析每个表情的缩略图
+watch(customEmojis, (newEmojis) => {
+  for (const sticker of newEmojis) {
+    void resolveImageUrl(sticker);
   }
 }, { immediate: true });
+
+onBeforeUnmount(() => {
+  for (const id of Object.keys(imageUrlCache)) {
+    revokeImageUrl(id);
+  }
+});
 </script>
 
 <template>
@@ -195,24 +282,41 @@ watch(customEmojis, async (newEmojis) => {
     <div v-if="activeTab === 'collection'" class="cp-stickerPanel__body">
       <div v-if="loading" class="cp-stickerPanel__loading">{{ t("loading") }}</div>
       <div v-else class="cp-stickerPanel__grid">
-        <button
+        <div
           v-for="sticker in customEmojis"
           :key="sticker.id"
           class="cp-stickerPanel__sticker"
           :title="`:${sticker.name}:`"
+          role="button"
+          tabindex="0"
           @click="handleStickerClick(sticker)"
+          @keydown.enter.prevent="handleStickerClick(sticker)"
           @contextmenu.prevent="handleDeleteSticker(sticker.id)"
         >
           <img
-            :src="imageUrlCache[sticker.id] || ''"
+            v-if="imageUrlCache[sticker.id]"
+            :src="imageUrlCache[sticker.id]"
             :alt="sticker.name"
             class="cp-stickerPanel__img"
           />
-        </button>
-        <button class="cp-stickerPanel__addBtn" @click="handleAddClick">
+          <!-- 删除入口：hover / 键盘聚焦时显形；右键同样触发删除 -->
+          <button
+            class="cp-stickerPanel__del"
+            type="button"
+            :title="t('delete')"
+            :aria-label="t('delete')"
+            @click.stop="handleDeleteSticker(sticker.id)"
+          >
+            <AppIcon name="close" />
+          </button>
+        </div>
+        <button class="cp-stickerPanel__addBtn" type="button" @click="handleAddClick">
           <span class="cp-stickerPanel__addIcon">+</span>
           <span class="cp-stickerPanel__addLabel">{{ t("add_emoji") || "添加表情" }}</span>
         </button>
+        <div v-if="customEmojis.length === 0" class="cp-stickerPanel__empty">
+          {{ t("no_custom_emojis") }}
+        </div>
       </div>
     </div>
 
@@ -297,12 +401,12 @@ watch(customEmojis, async (newEmojis) => {
 }
 
 .cp-stickerPanel__sticker {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
   width: 100%;
   aspect-ratio: 1;
-  border: none;
   border-radius: var(--cp-radius-sm);
   background: transparent;
   cursor: pointer;
@@ -312,6 +416,43 @@ watch(customEmojis, async (newEmojis) => {
 
 .cp-stickerPanel__sticker:hover {
   background: var(--cp-hover-bg);
+}
+
+.cp-stickerPanel__sticker:focus-visible {
+  outline: 1px solid var(--cp-highlight-border-strong);
+}
+
+/* 删除按钮：默认隐藏，hover 或键盘聚焦时显形 */
+.cp-stickerPanel__del {
+  @include cp-icon-button;
+
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  opacity: 0;
+  transition: opacity var(--cp-fast) var(--cp-ease);
+
+  &:hover:not(:disabled) {
+    color: var(--cp-danger);
+    background: var(--cp-danger-bg);
+    border-color: var(--cp-danger-border);
+  }
+}
+
+.cp-stickerPanel__sticker:hover .cp-stickerPanel__del,
+.cp-stickerPanel__del:focus-visible {
+  opacity: 1;
+}
+
+.cp-stickerPanel__empty {
+  grid-column: 1 / -1;
+  padding: 16px 8px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--cp-text-muted);
 }
 
 .cp-stickerPanel__img {

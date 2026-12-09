@@ -9,6 +9,18 @@ import type { UserServicePort } from "../domain/ports/UserServicePort";
 import type { UpdateUserProfileInput } from "../domain/types/UserTypes";
 import type { UserMe, UserPublic } from "../domain/types/UserTypes";
 
+/** Mock 当前用户 uid：与 chat mock 的频道成员 uid（u-1…）保持一致。 */
+const MOCK_CURRENT_USER_ID = "u-1";
+
+/**
+ * 从 uid 中提取数字段，用于挑选背景图（uid 形如 u-1 / 1）。
+ */
+function parseUidIndex(uid: string): number {
+  const digits = String(uid ?? "").replace(/\D/g, "");
+  const parsed = Number.parseInt(digits, 10);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
 // Mock 背景图片
 const MOCK_BACKGROUNDS = [
   "https://picsum.photos/id/1018/800/400", // Mountain
@@ -34,7 +46,7 @@ export function createMockUserServicePort(serverSocket: string): UserServicePort
       void accessToken;
       await sleep(MOCK_LATENCY_MS);
       return {
-        uid: "1",
+        uid: MOCK_CURRENT_USER_ID,
         email: "user@example.com",
         nickname: "Operator",
         avatar: mockPersistedAvatarUrl,
@@ -44,8 +56,8 @@ export function createMockUserServicePort(serverSocket: string): UserServicePort
     async getUser(accessToken: string, uid: string): Promise<UserPublic> {
       void accessToken;
       await sleep(MOCK_LATENCY_MS);
-      const idx = parseInt(String(uid), 10) % MOCK_BACKGROUNDS.length;
-      const isMe = String(uid) === "1";
+      const idx = parseUidIndex(uid) % MOCK_BACKGROUNDS.length;
+      const isMe = String(uid) === MOCK_CURRENT_USER_ID;
       return {
         uid: String(uid ?? "1"),
         nickname: "User " + uid,

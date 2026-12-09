@@ -20,13 +20,17 @@ import { createLogger } from "@/shared/utils/logger";
 import { normalizeServerKey } from "@/shared/serverKey";
 import type { DomainBinding, DomainRegistryHostBridge } from "@/features/plugins/contracts/domainRegistry";
 import { getPluginInstallQueryPort, getPluginLifecycleCommandPort } from "@/features/plugins/di/plugins.di";
-import type { PluginSettingsContribution } from "@/features/plugins/domain/types/pluginRuntimeTypes";
+import type {
+  PluginMessageTypeContribution,
+  PluginSettingsContribution,
+} from "@/features/plugins/domain/types/pluginRuntimeTypes";
 import type { PluginRuntimeEntry } from "@/features/plugins/domain/types/pluginTypes";
 import { getRuntimeEntry, getRuntimeEntryForVersion } from "@/features/plugins/presentation/runtime/pluginRuntime";
 import { createPluginRuntimeError } from "@/features/plugins/presentation/runtime/pluginRuntimeError";
 import { assertPluginRuntimeHostCompatible } from "@/features/plugins/domain/policies/pluginHostCompatibility";
-import { chatPluginMessagesBridge, chatPluginUiBridge } from "@/features/chat/public/api";
 import { getCurrentPluginUserId } from "@/features/plugins/integration/accountSession";
+import { getPluginHostProviders } from "@/features/plugins/runtime/hostProviders";
+import { pluginUiHostBridge, unregisterToolbarActionsByPlugin } from "../hostBridge/pluginUiHost";
 import {
   applyPlugin,
   createServerRuntime,
@@ -48,6 +52,8 @@ type DomainRegistryStore = {
   bindingByDomain: Record<string, DomainBinding>;
   /** 当前 server 插件注册的设置项（Vue 响应式投影，供设置页消费）。 */
   pluginSettingsItems: PluginSettingsContribution[];
+  /** 当前 server 插件注册的发送类型（Vue 响应式投影，供宿主发送类型下拉消费）。 */
+  messageTypes: PluginMessageTypeContribution[];
   loading: Ref<boolean>;
   error: Ref<string>;
   ensureLoaded(): Promise<void>;
@@ -142,6 +148,7 @@ export function useDomainRegistryStore(serverSocket: string): DomainRegistryStor
   const runtimeById = reactive<Record<string, PluginRuntimeEntry>>({});
   const bindingByDomain = reactive<Record<string, DomainBinding>>({});
   const settingsItemsRevision = ref(0);
+  const messageTypesRevision = ref(0);
   const loading = ref(false);
   const error = ref("");
   const runtimeLoadingDisabled = false;
@@ -196,6 +203,19 @@ export function useDomainRegistryStore(serverSocket: string): DomainRegistryStor
     settingsItemsRevision.value += 1;
   }
 
+  /**
+   * 从共享注册表刷新发送类型投影（只读元数据；输入组件由 domains 绑定承载）。
+   */
+  const messageTypes = computed(() => {
+    // 注册表不依赖 Vue，仅由启停操作通知其结构变化。
+    void messageTypesRevision.value;
+    return serverRuntime.messageTypesRegistry.list();
+  });
+
+  function refreshMessageTypes(): void {
+    messageTypesRevision.value += 1;
+  }
+
   async function enableLoadedRuntime(runtime: PluginRuntimeEntry, loaded: LoadedPluginRuntime): Promise<void> {
     const id = runtime.pluginId;
     // 幂等：先清理同 id 的旧实例
@@ -206,8 +226,9 @@ export function useDomainRegistryStore(serverSocket: string): DomainRegistryStor
       serverSocket: key,
       registry: serverRuntime.registry,
       settingsRegistry: serverRuntime.settingsRegistry,
-      uiBridge: chatPluginUiBridge,
-      messagesReader: chatPluginMessagesBridge,
+      messageTypesRegistry: serverRuntime.messageTypesRegistry,
+      uiBridge: pluginUiHostBridge,
+      messagesReader: getPluginHostProviders().messages,
       sendMessage: async (payload) => {
         if (!hostBridge) {
           throw createPluginRuntimeError(
@@ -226,6 +247,7 @@ export function useDomainRegistryStore(serverSocket: string): DomainRegistryStor
     runtimeById[id] = runtime;
     refreshBindings();
     refreshSettingsItems();
+    refreshMessageTypes();
   }
 
   /**
@@ -248,8 +270,12 @@ export function useDomainRegistryStore(serverSocket: string): DomainRegistryStor
       delete runtimeById[id];
       serverRuntime.registry.unregister(id);
       serverRuntime.settingsRegistry.unregister(id);
+      serverRuntime.messageTypesRegistry.unregister(id);
+      // 工具栏为全局聚合，兜底清理必须带 server 维度，避免误删其它 server 的入口。
+      unregisterToolbarActionsByPlugin(id, key);
       refreshBindings();
       refreshSettingsItems();
+      refreshMessageTypes();
       throw e;
     }
   }
@@ -274,8 +300,12 @@ export function useDomainRegistryStore(serverSocket: string): DomainRegistryStor
     serverRuntime.registry.unregister(id);
     // 设置项兜底清理：正常路径由插件 fiber 的 effect 反注册，这里防御半初始化/异常路径残留。
     serverRuntime.settingsRegistry.unregister(id);
+    // 发送类型与工具栏入口同理：正常路径由 fiber effect 反注册，这里做兜底清理。
+    serverRuntime.messageTypesRegistry.unregister(id);
+    unregisterToolbarActionsByPlugin(id, key);
     refreshBindings();
     refreshSettingsItems();
+    refreshMessageTypes();
   }
 
   /**
@@ -328,6 +358,9 @@ export function useDomainRegistryStore(serverSocket: string): DomainRegistryStor
     bindingByDomain,
     get pluginSettingsItems() {
       return pluginSettingsItems.value;
+    },
+    get messageTypes() {
+      return messageTypes.value;
     },
     loading,
     error,

@@ -10,7 +10,10 @@
 - `min_host_version: string`（SemVer）
 - `entry: string`（例如 `dist/index.js`）
 - `permissions: string[]`
-- `provides_domains: Array<{ domain: string; domain_version: string }>`
+- `provides_domains: Array<{ domain: string; domain_version: string }>`：插件声明的 domain。
+  该字段是**声明**而非显示开关——宿主按「manifest 声明 + 运行时注册」严格一致判定：
+  声明了但插件未在运行时注册（如未调用 `ctx.messageTypes.register`）则不显示；
+  运行时注册了但 manifest 未声明同样不显示。
 - `description?: string`
 - `author?: string`
 - `entry_api_version?: number`：入口 API 版本。`2` = Cordis 契约（`apply(ctx)`）；缺省/`1` = 传统契约
@@ -66,7 +69,9 @@
 }
 ```
 
-`usage` 缺失时不显示使用说明。`showSettings` 只控制宿主详情页是否提供设置快捷入口。这些字段仅用于展示，不参与安装、权限或插件入口校验；不要求旧版第三方安装包修改 `plugin.json`。
+`usage` 缺失时不显示使用说明。`showSettings` 仅作**展示元数据**：宿主详情页的「打开设置」入口
+以运行时注册为准——只有该插件在当前 server 真正注册了设置项（`ctx.ui.registerSettingsItem`）才显示入口，
+manifest 声明不再决定入口显隐。这些字段不参与安装、权限或插件入口校验；不要求旧版第三方安装包修改 `plugin.json`。
 
 ## 6. 关联文档
 

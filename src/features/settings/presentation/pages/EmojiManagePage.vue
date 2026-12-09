@@ -4,12 +4,13 @@
  * @description 自定义表情管理页面：添加 / 删除 / 展示。
  */
 
-import { ref, reactive, watch } from "vue";
+import { ref, reactive, watch, onBeforeUnmount } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
-import { convertFileSrc } from "@tauri-apps/api/core";
-import { useEmojiManageModel } from "../composables/useEmojiManageModel";
+import { useEmojiManageModel, type EmojiEntry } from "../composables/useEmojiManageModel";
 import { createLogger } from "@/shared/utils/logger";
+import { readLocalFileAsBlob } from "@/shared/utils/readLocalFileAsBlob";
+import { toast } from "@/shared/utils/toast";
 import { getAccountCapabilities } from "@/features/account/api";
 import ErrorBoundary from '@/shared/ui/ErrorBoundary.vue';
 import PageHeader from '@/shared/ui/PageHeader.vue';
@@ -37,34 +38,85 @@ watch(() => getCurrentChatUserId(), (newUid) => {
   }
 }, { immediate: true });
 
+/** 扩展名 -> MIME 映射（与上传控件 accept 列表一致）。 */
+const MIME_BY_EXT: Record<string, string> = {
+  gif: "image/gif",
+  png: "image/png",
+  apng: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  avif: "image/avif",
+};
+
 /**
- * 图片路径缓存：id -> 可显示的 asset URL
+ * 推断表情图片的 MIME 类型。
+ *
+ * @param filePath - 表情相对路径或文件名。
+ * @returns MIME 字符串；未知扩展名回退 `image/png`。
+ */
+function mimeOf(filePath: string): string {
+  const ext = filePath.split(".").pop()?.toLowerCase() ?? "png";
+  return MIME_BY_EXT[ext] ?? "image/png";
+}
+
+/**
+ * 图片缓存：id -> 可显示的 blob URL
  * 使用 reactive 对象而非 ref<Map> 以确保模板中读取时触发响应式追踪。
  */
 const imagePaths = reactive<Record<string, string>>({});
 
 /**
- * 将后端返回的绝对路径转换为 asset:// 协议的 URL，供 <img> 使用。
+ * 释放某个表情的缩略图 blob URL。
+ *
+ * @param id - 表情 id。
+ * @returns 无返回值。
  */
-async function resolveImagePath(id: string): Promise<string> {
-  if (imagePaths[id]) return imagePaths[id];
+function revokeImagePath(id: string): void {
+  const url = imagePaths[id];
+  if (!url) return;
+  URL.revokeObjectURL(url);
+  delete imagePaths[id];
+}
+
+/**
+ * 读取表情图片并转换为 blob URL，供 <img> 使用。
+ *
+ * 走 `read_file_base64_chunk`（后端白名单已放行 custom-emoji 目录）而不是 asset 协议：
+ * asset 协议需要 tauri.conf.json 配 `app.security.assetProtocol.scope`，未配置时一律 403。
+ *
+ * @param emoji - 表情条目。
+ * @returns 可用于 `<img src>` 的 URL；失败返回空字符串。
+ */
+async function resolveImagePath(emoji: EmojiEntry): Promise<string> {
+  if (imagePaths[emoji.id]) return imagePaths[emoji.id];
   try {
-    const path = await getImagePath(id);
-    const assetUrl = convertFileSrc(path, "asset");
-    imagePaths[id] = assetUrl;
-    return assetUrl;
+    const path = await getImagePath(emoji.id);
+    const blob = await readLocalFileAsBlob(path, mimeOf(emoji.filePath));
+    const url = URL.createObjectURL(blob);
+    // 并发重复解析时覆盖旧 URL，先释放避免 blob 泄漏
+    const previous = imagePaths[emoji.id];
+    imagePaths[emoji.id] = url;
+    if (previous && previous !== url) URL.revokeObjectURL(previous);
+    return url;
   } catch (e) {
-    logger.error("Action: chat_emoji_resolve_image_failed", { id, error: String(e) });
+    logger.error("Action: chat_emoji_resolve_image_failed", { id: emoji.id, error: String(e) });
     return "";
   }
 }
 
-// 当表情列表加载完成后，解析每个表情的图片路径
-watch(emojis, async (newEmojis) => {
-  for (const e of newEmojis) {
-    resolveImagePath(e.id);
+// 当表情列表加载完成后，解析每个表情的图片
+watch(emojis, (newEmojis) => {
+  for (const emoji of newEmojis) {
+    void resolveImagePath(emoji);
   }
 }, { immediate: true });
+
+onBeforeUnmount(() => {
+  for (const id of Object.keys(imagePaths)) {
+    revokeImagePath(id);
+  }
+});
 
 /**
  * 文件选择处理。
@@ -97,8 +149,10 @@ async function handleFileSelect(): Promise<void> {
 async function handleDelete(id: string): Promise<void> {
   try {
     await deleteEmoji(id, getCurrentChatUserId());
+    revokeImagePath(id);
   } catch (e) {
     logger.error("Action: chat_emoji_delete_failed", { error: String(e) });
+    toast.error(t("delete_failed"));
   }
 }
 

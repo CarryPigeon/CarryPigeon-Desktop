@@ -2,6 +2,7 @@ const messages = {
   zh_cn: {
     changeAppearance: "切换外观主题",
     appearance: "外观主题",
+    appearanceDesc: "选择浅色、深色或跟随系统配色",
     light: "浅色",
     dark: "深色",
     system: "跟随系统",
@@ -10,6 +11,7 @@ const messages = {
   en_us: {
     changeAppearance: "Change appearance",
     appearance: "Appearance",
+    appearanceDesc: "Choose light, dark, or follow the system color scheme",
     light: "Light",
     dark: "Dark",
     system: "Follow system",

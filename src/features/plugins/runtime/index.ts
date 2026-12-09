@@ -12,6 +12,13 @@ export {
   type PluginSettingsRegistry,
 } from "./pluginSettingsRegistry";
 export { legacyToCordis, type PluginRuntimeModuleV1 } from "./legacyAdapter";
+export {
+  createPluginMessageTypesRegistry,
+  PLUGIN_MESSAGE_TYPE_LIMIT_PER_PLUGIN,
+  type MessageTypeComponentResolver,
+  type PluginMessageTypesRegistry,
+} from "./messageTypesRegistry";
+export { registerPluginHostProviders, getPluginHostProviders, type PluginHostProviders } from "./hostProviders";
 export { loadPluginRuntimeModule, normalizePluginRuntimeModule, type LoadedPluginRuntime } from "./loadPluginModule";
 export {
   assertRequiredPermissions,
@@ -30,6 +37,7 @@ export type {
   PluginFetchResponse,
   PluginIpcService,
   PluginMessagesService,
+  PluginMessageTypesService,
   PluginNetworkService,
   PluginSecretStatus,
   PluginSecretsService,

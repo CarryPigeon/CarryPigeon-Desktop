@@ -20,6 +20,7 @@ import { followSystemTheme, getStoredAccent, getStoredThemePreference, resolveTh
 import "@/shared/serverIdentity";
 import { routeIfSubWindow } from "@/app/bootstrap/subWindowRouting";
 import { registerUserProfileBridge } from "@/app/bootstrap/userProfileBridge";
+import { registerPluginHostCapabilities } from "@/app/bootstrap/pluginHostProviders";
 import { ensureInitialServerSelection, restoreStartupSession } from "@/app/processes/session/api";
 import { ensureSecureChatCacheReady } from "@/shared/utils/chatSecureCache";
 import { getAccountCapabilities } from "@/features/account/api";
@@ -59,6 +60,9 @@ let memoryMonitorStartTimer: number | null = null;
 authFlowCapabilities.configureInstalledPluginsQueryProvider((serverSocket: string) =>
   pluginsCapabilities.forServer(serverSocket).listInstalledPlugins(),
 );
+
+// 宿主能力 provider：必须在任何插件加载前注册（插件中心启用插件时聊天页可能未打开）。
+registerPluginHostCapabilities();
 serverConnectionCapabilities.scopeLifecycle.registerCleanupHandler(() => {
   accountCapabilities.currentUser.clearSnapshot();
   serverConnectionCapabilities.workspace.selectSocket("");

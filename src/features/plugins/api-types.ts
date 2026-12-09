@@ -5,7 +5,7 @@
  */
 
 import type { DomainBinding, DomainRegistryHostBridge } from "./contracts/domainRegistry";
-import type { PluginChannelHistoryLoadResult, PluginChannelMessage, PluginChatContext, PluginComposerPayload, PluginContext, PluginCurrentChannelMessagesSnapshot, PluginMessagesApi, PluginOverlayMountHandle, PluginSecretsApi, PluginSecretStatus, PluginSettingsContribution, PluginSettingsItemInput } from "./domain/types/pluginRuntimeTypes";
+import type { PluginChannelHistoryLoadResult, PluginChannelMessage, PluginChatContext, PluginComposerPayload, PluginContext, PluginCurrentChannelMessagesSnapshot, PluginMessagesApi, PluginMessageTypeContribution, PluginMessageTypeInput, PluginOverlayMountHandle, PluginRegisteredToolbarAction, PluginSecretsApi, PluginSecretStatus, PluginSettingsContribution, PluginSettingsItemInput } from "./domain/types/pluginRuntimeTypes";
 import type {
   InstalledPluginState,
   PluginCatalogEntryLike,
@@ -21,7 +21,7 @@ import type {
   UpdatePluginToLatestOutcome,
 } from "./application/pluginCommandOutcome";
 
-export type { DomainRegistryHostBridge, PluginChannelHistoryLoadResult, PluginChannelMessage, PluginChatContext, PluginComposerPayload, PluginContext, PluginCurrentChannelMessagesSnapshot, PluginMessagesApi, PluginOverlayMountHandle, PluginSecretsApi, PluginSecretStatus, PluginSettingsContribution, PluginSettingsItemInput };
+export type { DomainRegistryHostBridge, PluginChannelHistoryLoadResult, PluginChannelMessage, PluginChatContext, PluginComposerPayload, PluginContext, PluginCurrentChannelMessagesSnapshot, PluginMessagesApi, PluginMessageTypeContribution, PluginMessageTypeInput, PluginOverlayMountHandle, PluginRegisteredToolbarAction, PluginSecretsApi, PluginSecretStatus, PluginSettingsContribution, PluginSettingsItemInput };
 
 /**
  * 宿主 chat UI 桥（Task 4 实现 mountOverlay / registerToolbarAction）。
@@ -427,6 +427,21 @@ export type PluginsCapabilities = {
      * @returns 设置项列表；无该 server 运行时或未加载插件时为空列表。
      */
     listPluginSettingsItems(): readonly PluginSettingsContribution[];
+
+    /**
+     * 解析插件展示名（pluginId → 本地化显示名）。
+     *
+     * 说明：显示名用于设置页「插件设置」二级目录与搜索结果展示；解析不到时调用方
+     * 回退插件 id，不会因此报错或阻塞渲染。
+     *
+     * @param pluginIds - 待解析的插件 id 列表。
+     * @param options - 解析选项（`refreshCatalog` 控制未命中时是否按需刷新目录）。
+     * @returns pluginId → 显示名映射；未解析到的插件 id 不出现在结果中。
+     */
+    resolvePluginDisplayNames(
+      pluginIds: readonly string[],
+      options?: { refreshCatalog?: boolean },
+    ): Promise<Record<string, string>>;
 
     /**
      * 为指定 server 绑定 domain registry host bridge。

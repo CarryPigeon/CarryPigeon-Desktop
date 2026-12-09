@@ -14,6 +14,14 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: "dismiss", taskId: string): void;
+  /**
+   * 用系统默认程序打开已下载的文件。
+   */
+  (e: "openFile", taskId: string): void;
+  /**
+   * 在系统文件管理器中打开文件所在目录。
+   */
+  (e: "openFolder", taskId: string): void;
 }>();
 
 const { t } = useI18n();
@@ -37,13 +45,31 @@ const statusText = computed(() => {
 <template>
   <div class="cp-downloadProgress" :data-status="task.status">
     <div class="cp-downloadProgress__info">
-      <span class="cp-downloadProgress__name">{{ task.filename }}</span>
+      <span class="cp-downloadProgress__name" :title="task.filePath || task.filename">{{ task.filename }}</span>
       <span class="cp-downloadProgress__status">{{ statusText }}</span>
     </div>
     <div v-if="isActive" class="cp-downloadProgress__bar">
       <div class="cp-downloadProgress__fill" :style="{ width: task.progress + '%' }" />
     </div>
     <div v-if="task.status === 'completed' || task.status === 'error'" class="cp-downloadProgress__actions">
+      <template v-if="task.status === 'completed'">
+        <button
+          class="cp-downloadProgress__btn cp-downloadProgress__btn--primary"
+          type="button"
+          data-testid="download-open-file"
+          @click="emit('openFile', task.id)"
+        >
+          {{ t("open_file") }}
+        </button>
+        <button
+          class="cp-downloadProgress__btn"
+          type="button"
+          data-testid="download-open-folder"
+          @click="emit('openFolder', task.id)"
+        >
+          {{ t("open_folder") }}
+        </button>
+      </template>
       <button class="cp-downloadProgress__btn" type="button" @click="emit('dismiss', task.id)">
         {{ t("close") }}
       </button>
@@ -115,6 +141,15 @@ const statusText = computed(() => {
 /* 动作按钮：胶囊按钮 */
 .cp-downloadProgress__btn {
   @include cp-pill-button;
+
+  min-height: 24px;
+  padding: 0 10px;
+  font-size: 11px;
+}
+
+/* 主操作（打开文件）：强调语义 */
+.cp-downloadProgress__btn--primary {
+  @include cp-pill-button(primary);
 
   min-height: 24px;
   padding: 0 10px;

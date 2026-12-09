@@ -15,6 +15,9 @@ import type { AuthServicePort } from "../domain/ports/AuthServicePort";
 import type { AuthLoginResult, AuthRegisterResult, TokenLoginResult } from "../domain/types/AuthTypes";
 import { AuthError, AuthRequiredPluginMissingError } from "../domain/errors/AuthErrors";
 
+/** Mock 当前用户 uid：与 chat mock 的频道成员 uid（u-1…）保持一致。 */
+const MOCK_CURRENT_USER_ID = "u-1";
+
 /**
  * 创建 `AuthServicePort` 的 mock 实现。
  *
@@ -43,7 +46,7 @@ export function createMockAuthServicePort(serverSocket: string): AuthServicePort
         accessToken: `mock-access:${email.trim().toLowerCase()}:${Date.now()}`,
         refreshToken: `mock-refresh:${email.trim().toLowerCase()}:${Date.now()}`,
         expiresInSec: 1800,
-        uid: "1",
+        uid: MOCK_CURRENT_USER_ID,
         isNewUser: false,
       };
     },
@@ -56,7 +59,7 @@ export function createMockAuthServicePort(serverSocket: string): AuthServicePort
       if (!u || !password) {
         throw new AuthError({ code: "missing_username_or_password", message: "Missing username or password." });
       }
-      return { uid: "1", username: u };
+      return { uid: MOCK_CURRENT_USER_ID, username: u };
     },
     async loginWithPassword(username: string, password: string): Promise<AuthLoginResult> {
       await sleep(MOCK_LATENCY_MS);
@@ -68,14 +71,14 @@ export function createMockAuthServicePort(serverSocket: string): AuthServicePort
         accessToken: `mock-access:password:${u}:${Date.now()}`,
         refreshToken: `mock-refresh:password:${u}:${Date.now()}`,
         expiresInSec: 1800,
-        uid: "1",
+        uid: MOCK_CURRENT_USER_ID,
         isNewUser: false,
       };
     },
     async tokenLogin(token: string): Promise<TokenLoginResult> {
       await sleep(MOCK_LATENCY_MS);
       if (!token.trim()) throw new AuthError({ code: "missing_token", message: "Missing token." });
-      return { accessToken: token, uid: "1" };
+      return { accessToken: token, uid: MOCK_CURRENT_USER_ID };
     },
     async refreshAccessToken(refreshToken: string): Promise<AuthLoginResult> {
       await sleep(MOCK_LATENCY_MS);
@@ -84,7 +87,7 @@ export function createMockAuthServicePort(serverSocket: string): AuthServicePort
         accessToken: `mock-access:refreshed:${Date.now()}`,
         refreshToken: `mock-refresh:rotated:${Date.now()}`,
         expiresInSec: 1800,
-        uid: "1",
+        uid: MOCK_CURRENT_USER_ID,
         isNewUser: false,
       };
     },

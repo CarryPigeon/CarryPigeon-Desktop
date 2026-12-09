@@ -13,5 +13,8 @@ export {
   getCurrentTaskId,
   clearCompletedTasks,
   destroyProgressListener,
+  openTempFile,
+  openTempFileFolder,
+  saveTempFile,
 } from "./downloadStore";
 export type { DownloadTask } from "./downloadStore";

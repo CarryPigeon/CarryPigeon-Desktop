@@ -2,6 +2,48 @@
 
 本文件记录 CarryPigeon Desktop 的主要变更。格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [未发布]
+
+### 新增功能
+- **设置页「插件设置」新增按插件区分的二级目录**：左栏「插件设置」导航项下嵌套插件条目，
+  标题用插件**显示名**（取自自带插件 manifest 的 `display.locales` 或服务端目录，缺失时回退插件 id），
+  目录**可折叠**（导航项右侧开关，`aria-expanded` 表达展开态；窄窗口改为横向 chip 行而非隐藏，
+  避免出现「开关可见但点击无反应」的失效控件）；右栏插件分组卡同步改为显示名 + 插件 id 铭牌。
+- **设置搜索可定位到具体插件设置**：搜索索引新增「插件分组」条目（锚点 `plugin-group:<pluginId>`），
+  插件设置项的匹配文本追加插件显示名（此前只有插件 id）；命中后自动切到插件分区、同步左栏二级目录
+  当前项，并在面板内滚动到目标并高亮。
+- **plugins feature 新增「插件展示名解析」跨 feature 能力**：
+  `capabilities.forServer(socket).resolvePluginDisplayNames(ids, { refreshCatalog? })`
+  按「已加载目录 → 自带插件静态 manifest → 调用方回退插件 id」的顺序解析，解析失败只告警。
+- **插件宿主扩展点统一为「注册即显示」**：工具栏、发送类型、设置项三类扩展点都以
+  「插件在运行时成功调用对应能力服务完成注册」作为唯一显示依据；manifest / 目录里的
+  `provides_domains`、`display.showSettings` 降级为声明与展示元数据，不再决定宿主是否显示。
+- **新增发送类型能力服务 `ctx.messageTypes`（`ui` 权限门控）**：插件通过
+  `ctx.messageTypes.register({ domain, label, domainVersion?, order?, component? })` 注册宿主发送类型。
+  注册过三道闸：形状校验、**manifest 声明一致性**（必须出现在 runtime entry 的 `providesDomains[].domain` 中）、
+  组件齐备；任一不通过则拒绝注册并记警告日志。最终输入组件由宿主统一写入 domain 绑定
+  （组件单一来源），保证凡出现在类型下拉中的 domain 一定能取到 composer 组件。
+  内置 `Core:Text` / `Core:Voice` 仍为宿主内置，恒定可用。
+- **工具栏动作补齐归属信息**：宿主在注册时注入 `pluginId` / `serverSocket` 与注册序号，
+  渲染 key 唯一化，便于诊断与精确回滚。
+- **内置 markdown 插件注册发送类型**：启用后「Markdown」出现在聊天输入区的消息类型下拉中。
+- **内置 theme 插件注册设置项**：新增「外观主题」设置项（浅色 / 深色 / 跟随系统），
+  与工具栏入口写同一份宿主偏好 key；插件详情页的「打开设置」入口随之出现。
+
+### 修复
+- **`call_record` 误入消息类型下拉**：发送类型下拉此前由目录 `providesDomains` 静态拼装，
+  与运行时注册脱钩——只注册了渲染器、没有输入组件的 domain（如 `voice-call` 的 `call_record`）
+  也会出现在下拉中，选中后落到「无可用输入组件」的降级提示。改为注册驱动后不再出现。
+- **工具栏动作同 id 误删**：工具栏为全局聚合，同一插件在多个 server 启用会产生多条同 id 记录，
+  取消其中一条会按 id 误删其它 server 的入口；现按注册条目身份删除，并修正 Vue 渲染 key 冲突。
+- **插件详情页「打开设置」入口失真**：入口此前由 manifest `display.showSettings` 静态控制，
+  插件未注册任何设置项时也会显示；现以运行时注册项为准。
+- **plugins → chat 反向依赖**：插件运行时曾反向 import `chat/public/api` 取宿主 UI 桥
+  （该路径不在边界白名单，实际绕过了 `scripts/check-feature-boundaries.sh`）。
+  宿主 UI 扩展点注册中心（工具栏 + 浮层）下沉到 plugins 自持，chat 改为经
+  `@/features/plugins/api` 反向消费；「读取当前频道消息」这类宿主全局能力改由 chat 在
+  应用级装配点主动注册给插件运行时。边界脚本同时补齐「`public/` 目录式公共入口」识别，
+  使 chat 等把出口放在 `public/` 子目录的 feature 真正纳入检查。
 ## [0.6.1] - 2026-10-24
 
 ### 重大变更

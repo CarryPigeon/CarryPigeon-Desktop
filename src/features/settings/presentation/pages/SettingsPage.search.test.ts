@@ -29,6 +29,7 @@ const PluginControlStub = defineComponent({
 });
 
 const ensureRuntimeLoaded = vi.fn(async () => {});
+const resolvePluginDisplayNames = vi.fn(async () => ({} as Record<string, string>));
 let contributions: PluginSettingsContribution[] = [];
 
 vi.mock("@/features/plugins/api", () => ({
@@ -36,6 +37,7 @@ vi.mock("@/features/plugins/api", () => ({
     forServer: () => ({
       listPluginSettingsItems: () => contributions,
       ensureRuntimeLoaded,
+      resolvePluginDisplayNames,
     }),
   }),
 }));
@@ -97,6 +99,8 @@ beforeEach(async () => {
   contributions = [];
   scrollIntoView.mockClear();
   ensureRuntimeLoaded.mockClear();
+  resolvePluginDisplayNames.mockReset();
+  resolvePluginDisplayNames.mockImplementation(async () => ({}));
   const { currentServerSocket } = await import("@/features/server-connection/api");
   currentServerSocket.value = "srv-a";
 });
@@ -218,6 +222,136 @@ describe("SettingsPage 设置搜索", () => {
   it("挂载时会触发一次当前 server 的插件运行时加载", async () => {
     wrapper = await mountPage();
     expect(ensureRuntimeLoaded).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("SettingsPage 插件二级目录", () => {
+  it("左栏出现按插件区分的二级目录，标题为插件显示名", async () => {
+    contributions = [contribution()];
+    resolvePluginDisplayNames.mockImplementation(async () => ({ "ai-summary": "AI 摘要" }));
+    wrapper = await mountPage();
+
+    expect(wrapper.find('[data-testid="settings-plugin-subnav"]').exists()).toBe(true);
+    const entry = wrapper.find('[data-testid="settings-nav-plugin-ai-summary"]');
+    expect(entry.exists()).toBe(true);
+    expect(entry.text()).toContain("AI 摘要");
+    expect(entry.text()).toContain("ai-summary");
+  });
+
+  it("解析不到显示名时二级目录回退插件 id", async () => {
+    contributions = [contribution()];
+    wrapper = await mountPage();
+
+    const entry = wrapper.find('[data-testid="settings-nav-plugin-ai-summary"]');
+    expect(entry.exists()).toBe(true);
+    expect(entry.text()).toContain("ai-summary");
+  });
+
+  it("点击二级目录切到插件分区并高亮对应插件分组", async () => {
+    contributions = [contribution()];
+    resolvePluginDisplayNames.mockImplementation(async () => ({ "ai-summary": "AI 摘要" }));
+    wrapper = await mountPage();
+
+    scrollIntoView.mockClear();
+    await wrapper.find('[data-testid="settings-nav-plugin-ai-summary"]').trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="settings-section-plugins"]').isVisible()).toBe(true);
+    expect(wrapper.find('[data-testid="settings-section-general"]').isVisible()).toBe(false);
+    expect(scrollIntoView).toHaveBeenCalled();
+    expect(findSettingsAnchor("plugin-group:ai-summary")?.classList.contains("cp-settings__flash")).toBe(true);
+    expect(wrapper.find('[data-testid="settings-nav-plugin-ai-summary"]').attributes("data-active")).toBe("true");
+  });
+
+  it("二级目录可折叠：开关控制目录显隐，且仅插件分区有开关", async () => {
+    contributions = [contribution()];
+    wrapper = await mountPage();
+    const mounted = wrapper;
+
+    const toggle = () => mounted.find('[data-testid="settings-nav-toggle-plugins"]');
+    expect(toggle().exists()).toBe(true);
+    // 其它分区没有二级目录，也就没有折叠开关。
+    expect(wrapper.find('[data-testid="settings-nav-toggle-general"]').exists()).toBe(false);
+
+    expect(toggle().attributes("aria-expanded")).toBe("true");
+    expect(wrapper.find('[data-testid="settings-plugin-subnav"]').isVisible()).toBe(true);
+
+    await toggle().trigger("click");
+    await flushPromises();
+    expect(toggle().attributes("aria-expanded")).toBe("false");
+    expect(wrapper.find('[data-testid="settings-plugin-subnav"]').isVisible()).toBe(false);
+
+    await toggle().trigger("click");
+    await flushPromises();
+    expect(toggle().attributes("aria-expanded")).toBe("true");
+    expect(wrapper.find('[data-testid="settings-plugin-subnav"]').isVisible()).toBe(true);
+  });
+
+  it("切到其它分区后，二级目录不再标出当前插件", async () => {
+    contributions = [contribution()];
+    resolvePluginDisplayNames.mockImplementation(async () => ({ "ai-summary": "AI 摘要" }));
+    wrapper = await mountPage();
+
+    await wrapper.find('[data-testid="settings-nav-plugin-ai-summary"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[data-testid="settings-nav-plugin-ai-summary"]').attributes("data-active")).toBe("true");
+
+    // 切到其它分区：插件面板并未显示，二级目录不应继续标出当前插件。
+    await wrapper.find('[data-testid="settings-nav-data"]').trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="settings-nav-data"]').attributes("aria-selected")).toBe("true");
+    const entry = wrapper.find('[data-testid="settings-nav-plugin-ai-summary"]');
+    expect(entry.attributes("data-active")).toBe("false");
+    expect(entry.attributes("aria-current")).toBeUndefined();
+
+    // 切回插件分区：当前插件的标记恢复。
+    await wrapper.find('[data-testid="settings-nav-plugins"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[data-testid="settings-nav-plugin-ai-summary"]').attributes("data-active")).toBe("true");
+  });
+
+  it("搜索命中插件设置项时同步二级目录并高亮该项", async () => {
+    contributions = [contribution()];
+    resolvePluginDisplayNames.mockImplementation(async () => ({ "ai-summary": "AI 摘要" }));
+    wrapper = await mountPage();
+
+    const input = wrapper.find('[data-testid="settings-search-input"]');
+    await input.setValue("摘要");
+    await flushPromises();
+
+    scrollIntoView.mockClear();
+    await wrapper.find('[data-testid="settings-search-result-plugin:ai-summary:backend"]').trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="settings-section-plugins"]').isVisible()).toBe(true);
+    expect(findSettingsAnchor("plugin:ai-summary:backend")?.classList.contains("cp-settings__flash")).toBe(true);
+
+    // 搜索激活时左栏展示结果列表；清空后恢复导航，二级目录同步高亮该插件。
+    await input.trigger("keydown", { key: "Escape" });
+    await flushPromises();
+    expect(wrapper.find('[data-testid="settings-nav-plugin-ai-summary"]').attributes("data-active")).toBe("true");
+  });
+
+  it("搜插件显示名可命中插件分组条目并跳到该分组", async () => {
+    contributions = [contribution()];
+    resolvePluginDisplayNames.mockImplementation(async () => ({ "ai-summary": "AI 摘要" }));
+    wrapper = await mountPage();
+
+    const input = wrapper.find('[data-testid="settings-search-input"]');
+    await input.setValue("AI 摘要");
+    await flushPromises();
+
+    const groupResult = wrapper.find('[data-testid="settings-search-result-plugin-group:ai-summary"]');
+    expect(groupResult.exists()).toBe(true);
+    expect(groupResult.text()).toContain("插件分组");
+
+    scrollIntoView.mockClear();
+    await groupResult.trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="settings-section-plugins"]').isVisible()).toBe(true);
+    expect(findSettingsAnchor("plugin-group:ai-summary")?.classList.contains("cp-settings__flash")).toBe(true);
   });
 });
 

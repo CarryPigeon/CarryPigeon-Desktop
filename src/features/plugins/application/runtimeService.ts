@@ -5,7 +5,10 @@
  */
 
 import type { DomainBinding, DomainRegistryHostBridge } from "../contracts/domainRegistry";
-import type { PluginSettingsContribution } from "../domain/types/pluginRuntimeTypes";
+import type {
+  PluginMessageTypeContribution,
+  PluginSettingsContribution,
+} from "../domain/types/pluginRuntimeTypes";
 import { createPluginsRuntimeStateAccess, createPluginsWorkspaceStateAccess } from "../di/plugins.di";
 import { dedupeAsyncByKey } from "@/shared/utils/asyncDedupe";
 
@@ -77,11 +80,35 @@ export function detachPluginHostBridge(serverSocket: string): void {
   createPluginsRuntimeStateAccess(serverSocket).setHostBridge(null);
 }
 
+/**
+ * 列出指定 server 下插件注册的发送类型。
+ *
+ * 说明：这是宿主发送类型下拉的**唯一**插件数据源（注册即显示）。
+ * 注册时的 manifest 声明一致性校验已在注册阶段完成。
+ *
+ * @param serverSocket - 目标 server socket。
+ * @returns 发送类型列表（无该 server 运行时或未加载插件时为空列表）。
+ */
+export function listPluginMessageTypes(serverSocket: string): readonly PluginMessageTypeContribution[] {
+  const socket = String(serverSocket ?? "").trim();
+  if (!socket) return [];
+  return createPluginsRuntimeStateAccess(socket).listMessageTypes();
+}
+
+/**
+ * 列出指定 server 当前可用于 chat composer 的消息 domain。
+ *
+ * 说明（注册即显示）：
+ * - 宿主内置域（Core:Text / Core:Voice）恒定可用，不受插件注册门控影响；
+ * - 插件发送类型只来自运行时注册表：插件必须调用 `ctx.messageTypes.register`
+ *   且 manifest 声明了对应 domain，该 domain 才会出现在下拉中；
+ * - 目录（catalog）中的 `providesDomains` 仅作声明与插件中心展示，不再作为显示依据。
+ *
+ * @param serverSocket - 目标 server socket。
+ * @returns 可用消息 domain 列表。
+ */
 export function getAvailableMessageDomains(serverSocket: string): AvailablePluginMessageDomain[] {
   const socket = String(serverSocket ?? "").trim();
-  const workspace = createPluginsWorkspaceStateAccess(socket);
-  const catalog = workspace.getCatalogState().catalog;
-  const install = workspace.getInstallState().installedById;
 
   const core: AvailablePluginMessageDomain = {
     id: "Core:Text",
@@ -92,6 +119,8 @@ export function getAvailableMessageDomains(serverSocket: string): AvailablePlugi
   };
 
   // 内置语音域：与 Core:Text 同级出现在 composer 域选择器（录制 UI 作为该域的编辑器）。
+  // 该域由宿主 chat feature 硬编码实现（ComposerHost.vue 的语音面板），与插件注册无关，
+  // 因此恒定可用、不受插件门控。
   const coreVoice: AvailablePluginMessageDomain = {
     id: "Core:Voice",
     label: "Core:Voice",
@@ -104,13 +133,15 @@ export function getAvailableMessageDomains(serverSocket: string): AvailablePlugi
   unique.set(core.id, core);
   unique.set(coreVoice.id, coreVoice);
 
-  for (const plugin of catalog) {
-    const installed = install[plugin.pluginId];
-    const enabled = Boolean(installed?.enabled) && installed.status === "ok";
-    if (!enabled) continue;
-    for (const domain of plugin.providesDomains) {
-      unique.set(domain.id, { ...domain, pluginIdHint: plugin.pluginId });
-    }
+  for (const item of listPluginMessageTypes(socket)) {
+    if (unique.has(item.domain)) continue;
+    unique.set(item.domain, {
+      id: item.domain,
+      label: item.label || item.domain,
+      colorVar: item.colorVar,
+      pluginIdHint: item.pluginId,
+      version: item.domainVersion,
+    });
   }
 
   return Array.from(unique.values());
@@ -121,6 +152,14 @@ export function resolveDomainPluginHint(serverSocket: string, domain: string): s
   const targetDomain = String(domain ?? "").trim();
   if (!targetDomain) return "";
 
+  // 优先取运行时注册（注册即显示的权威来源）。
+  for (const item of listPluginMessageTypes(socket)) {
+    if (item.domain === targetDomain) return item.pluginId;
+  }
+  const runtimeBinding = createPluginsRuntimeStateAccess(socket).getBinding(targetDomain);
+  if (runtimeBinding?.pluginId) return runtimeBinding.pluginId;
+
+  // 兜底：目录声明 / domain 目录（仅用于提示文案，不参与显示判定）。
   const workspace = createPluginsWorkspaceStateAccess(socket);
   const catalog = workspace.getCatalogState().catalog;
   for (const plugin of catalog) {

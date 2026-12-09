@@ -5,7 +5,10 @@
  */
 
 import type { DomainBinding, DomainRegistryHostBridge } from "@/features/plugins/contracts/domainRegistry";
-import type { PluginSettingsContribution } from "@/features/plugins/domain/types/pluginRuntimeTypes";
+import type {
+  PluginMessageTypeContribution,
+  PluginSettingsContribution,
+} from "@/features/plugins/domain/types/pluginRuntimeTypes";
 import { useDomainRegistryStore } from "./domainRegistryStore";
 
 export type PluginRuntimeAccess = {
@@ -17,6 +20,7 @@ export type PluginRuntimeAccess = {
   getContextForPlugin(pluginId: string): unknown;
   getContextForDomain(domain: string): unknown;
   listSettingsItems(): readonly PluginSettingsContribution[];
+  listMessageTypes(): readonly PluginMessageTypeContribution[];
   setHostBridge(bridge: DomainRegistryHostBridge | null): void;
 };
 
@@ -49,6 +53,9 @@ export function usePluginRuntimeAccess(serverSocket: string): PluginRuntimeAcces
     },
     listSettingsItems(): readonly PluginSettingsContribution[] {
       return registry.pluginSettingsItems;
+    },
+    listMessageTypes(): readonly PluginMessageTypeContribution[] {
+      return registry.messageTypes;
     },
     setHostBridge(bridge: DomainRegistryHostBridge | null): void {
       registry.setHostBridge(bridge);

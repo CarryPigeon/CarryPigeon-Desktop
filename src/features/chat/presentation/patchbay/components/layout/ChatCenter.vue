@@ -16,9 +16,8 @@ import SignalStrip from "@/features/chat/message-flow/message/presentation/compo
 import MessageContentHost from "@/features/chat/message-flow/message/presentation/components/MessageContentHost.vue";
 import MultiSelectToolbar from "@/features/chat/presentation/patchbay/components/menus/MultiSelectToolbar.vue";
 import ComposerHost from "@/features/chat/presentation/patchbay/components/composer/ComposerHost.vue";
-import { PluginOverlayHost, PluginToolbarSlot } from "@/features/plugins/api";
+import { PluginOverlayHost, PluginToolbarSlot, bindOverlayMount, toolbarActions } from "@/features/plugins/api";
 import type { PluginChatContext } from "@/features/plugins/api";
-import { toolbarActions, bindOverlayMount } from "@/features/chat/presentation/plugins/chatPluginUiBridge";
 import ForwardChannelDialog from "@/features/chat/presentation/patchbay/components/dialogs/ForwardChannelDialog.vue";
 import ForwardDetailDialog from "@/features/chat/presentation/patchbay/components/dialogs/ForwardDetailDialog.vue";
 import type { ChannelSummary } from "@/features/chat/shared-kernel/channelSummary";
@@ -32,6 +31,7 @@ const ImageLightbox = defineAsyncComponent({
 });
 import { addFiles as addImageFiles } from "@/features/chat/message-flow/upload/presentation/runtime/fileAttachmentStore";
 import { createLogger } from "@/shared/utils/logger";
+import { toast } from "@/shared/utils/toast";
 import ErrorBoundary from "@/shared/ui/ErrorBoundary.vue";
 import SkeletonMessageList from "@/shared/ui/SkeletonMessageList.vue";
 import EmptyState from "@/shared/ui/EmptyState.vue";
@@ -233,7 +233,7 @@ function handleJumpReference(messageId: string, channelId?: string): void {
   props.onJumpReference(messageId, channelId);
 }
 
-/** 通用浮层宿主：把 expose.mount 注入 chat UI 桥，供插件经 host.mountOverlay 注册全局浮层。
+/** 通用浮层宿主：把 expose.mount 注入插件宿主 UI 注册中心，供插件经 host.mountOverlay 注册全局浮层。
  *  卸载时必须解绑：浮层注册表在桥（模块级）中，重挂载时由 bindOverlayMount 重放到新宿主，
  *  否则离开聊天页（插件中心/设置）再返回后，插件工具栏入口会因句柄指向已销毁宿主而失效。 */
 const overlayHostRef = ref<InstanceType<typeof PluginOverlayHost> | null>(null);
@@ -370,13 +370,29 @@ function closeLightbox(): void {
   lightboxImages.value = [];
 }
 
+/**
+ * 表情 / 贴纸发送失败时给出可见反馈。
+ *
+ * 发送失败原本只写编辑器错误条，而编辑器在草稿为空时处于折叠态（错误条不可见），
+ * 表现就是"点了没反应"，因此这里补一个 toast。
+ *
+ * @param ok - 发送是否成功。
+ * @returns 无返回值。
+ */
+function notifyStickerSendFailed(ok: boolean): void {
+  if (!ok) toast.error(t("emoji_send_failed"));
+}
+
 function handleStickerSelected(r: { fileId: string; shareKey: string }): void {
   props.model.handleFileUploaded(r);
-  props.model.handleSend();
+  props.model.handleSend(undefined, notifyStickerSendFailed);
 }
 
 function handleStickerText(text: string): void {
-  props.model.handleSend({ domain: "Core:Text", domainVersion: "1.0.0", data: { text } });
+  props.model.handleSend(
+    { domain: "Core:Text", domainVersion: "1.0.0", data: { text } },
+    notifyStickerSendFailed,
+  );
 }
 
 /**

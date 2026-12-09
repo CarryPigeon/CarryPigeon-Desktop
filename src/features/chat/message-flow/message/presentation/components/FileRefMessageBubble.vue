@@ -11,8 +11,15 @@ import { getActiveChatServerSocket } from "@/features/chat/composition/serverWor
 import { buildFileDownloadUrl } from "@/shared/file-transfer/buildFileDownloadUrl";
 import { useAuthedObjectUrl } from "@/shared/file-transfer/useAuthedObjectUrl";
 import { readAuthToken } from "@/shared/utils/localState";
-import { downloadFile, getDownloadTasks, resumeDownload } from "@/shared/file-transfer";
+import {
+  downloadFile,
+  getDownloadTasks,
+  openTempFile,
+  openTempFileFolder,
+  resumeDownload,
+} from "@/shared/file-transfer";
 import { createLogger } from "@/shared/utils/logger";
+import { toast } from "@/shared/utils/toast";
 import DownloadProgress from "@/features/chat/message-flow/download/presentation/components/DownloadProgress.vue";
 import AppIcon from "@/shared/ui/AppIcon.vue";
 import { fileTypeIconName } from "@/shared/ui/icons/fileTypeIcon";
@@ -95,7 +102,7 @@ async function handleDownload(): Promise<void> {
   try {
     const socket = getActiveChatServerSocket();
     const token = readAuthToken(socket) || "";
-    currentTaskId.value = await downloadFile(downloadUrl.value, token, socket);
+    currentTaskId.value = await downloadFile(downloadUrl.value, token, socket, props.filename);
   } catch (e) {
     createLogger("FileRefMessageBubble").error("Action: chat_file_download_failed", { url: downloadUrl.value, error: String(e) });
   }
@@ -115,6 +122,34 @@ async function handleResume(): Promise<void> {
 function handleDismissTask(): void {
   showDownloadProgress.value = false;
   currentTaskId.value = "";
+}
+
+/**
+ * 用系统默认程序打开已下载的文件。
+ *
+ * @param taskId - 下载任务 id（同时是临时文件 id）。
+ */
+async function handleOpenFile(taskId: string): Promise<void> {
+  try {
+    await openTempFile(taskId);
+  } catch (e) {
+    createLogger("FileRefMessageBubble").error("Action: chat_file_open_failed", { taskId, error: String(e) });
+    toast.error(t("open_file_failed"));
+  }
+}
+
+/**
+ * 在系统文件管理器中打开已下载文件所在目录。
+ *
+ * @param taskId - 下载任务 id（同时是临时文件 id）。
+ */
+async function handleOpenFolder(taskId: string): Promise<void> {
+  try {
+    await openTempFileFolder(taskId);
+  } catch (e) {
+    createLogger("FileRefMessageBubble").error("Action: chat_file_open_folder_failed", { taskId, error: String(e) });
+    toast.error(t("open_folder_failed"));
+  }
 }
 </script>
 
@@ -141,6 +176,8 @@ function handleDismissTask(): void {
       v-if="downloadTask"
       :task="downloadTask"
       @dismiss="handleDismissTask"
+      @open-file="handleOpenFile"
+      @open-folder="handleOpenFolder"
     />
   </div>
 </template>

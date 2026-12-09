@@ -69,10 +69,14 @@ function pluginItem(overrides: Partial<PluginSettingsContribution> = {}): Plugin
   };
 }
 
-function entriesOf(pluginItems: readonly PluginSettingsContribution[] = []) {
+function entriesOf(
+  pluginItems: readonly PluginSettingsContribution[] = [],
+  pluginDisplayNames?: Record<string, string>,
+) {
   return buildSettingsSearchEntries({
     catalog: CATALOG,
     pluginItems,
+    pluginDisplayNames,
     sections: SETTINGS_SECTIONS,
     translate,
   });
@@ -92,6 +96,7 @@ describe("buildSettingsSearchEntries", () => {
       "general-theme",
       "general-language",
       "data-import-export",
+      "plugin-group:ai-summary",
       "plugin:ai-summary:backend",
     ]);
     expect(entries[0]?.sectionLabel).toBe("通用");
@@ -100,6 +105,16 @@ describe("buildSettingsSearchEntries", () => {
     expect(plugin.sectionLabel).toBe("插件设置");
     expect(plugin.sourceLabel).toBe("ai-summary");
     expect(plugin.title).toBe("AI 摘要后端");
+    expect(plugin.kind).toBe("plugin-item");
+    expect(plugin.pluginId).toBe("ai-summary");
+
+    // 插件分组条目排在该插件各项之前（标题为显示名，未解析到时回退插件 id）。
+    const group = entries[entries.length - 2]!;
+    expect(group.kind).toBe("plugin-group");
+    expect(group.anchor).toBe("plugin-group:ai-summary");
+    expect(group.title).toBe("ai-summary");
+    expect(group.pluginId).toBe("ai-summary");
+    expect(group.sectionLabel).toBe("插件设置");
   });
 
   it("命中文本包含标题/说明/关键词/分区名/锚点/来源", () => {
@@ -112,6 +127,35 @@ describe("buildSettingsSearchEntries", () => {
     expect(haystack).toContain("插件设置");
     expect(haystack).toContain("ai-summary");
     expect(haystack).toContain("plugin:ai-summary:backend");
+  });
+});
+
+describe("插件分组条目与显示名匹配", () => {
+  const named = entriesOf([pluginItem()], { "ai-summary": "AI 摘要" });
+
+  it("分组条目标题用插件显示名", () => {
+    const group = named.find((entry) => entry.kind === "plugin-group");
+    expect(group?.title).toBe("AI 摘要");
+    expect(group?.pluginLabel).toBe("AI 摘要");
+    expect(group?.pluginId).toBe("ai-summary");
+    expect(group?.anchor).toBe("plugin-group:ai-summary");
+  });
+
+  it("搜插件显示名命中分组条目与其下设置项", () => {
+    const hits = filterSettingsSearchEntries(named, "AI 摘要").map((entry) => entry.anchor);
+    expect(hits).toContain("plugin-group:ai-summary");
+    expect(hits).toContain("plugin:ai-summary:backend");
+  });
+
+  it("搜插件 id 命中分组条目", () => {
+    const hits = filterSettingsSearchEntries(named, "ai-summary").map((entry) => entry.anchor);
+    expect(hits).toContain("plugin-group:ai-summary");
+  });
+
+  it("插件项匹配文本包含插件显示名", () => {
+    const item = named.find((entry) => entry.kind === "plugin-item");
+    expect(item).toBeDefined();
+    expect(settingsSearchHaystack(item!)).toContain("ai 摘要");
   });
 });
 
@@ -142,6 +186,7 @@ describe("filterSettingsSearchEntries", () => {
 
   it("按分区名命中该分区全部条目", () => {
     expect(filterSettingsSearchEntries(entries, "插件设置").map((entry) => entry.anchor)).toEqual([
+      "plugin-group:ai-summary",
       "plugin:ai-summary:backend",
     ]);
     expect(filterSettingsSearchEntries(entries, "通用").map((entry) => entry.anchor)).toEqual([

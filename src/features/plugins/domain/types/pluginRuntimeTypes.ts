@@ -40,6 +40,22 @@ export type PluginToolbarAction = {
 };
 
 /**
+ * 宿主工具栏注册表中的记录（归属信息由宿主注入，插件无法伪造）。
+ *
+ * 说明：
+ * - 工具栏动作为**全局聚合**（不按 server 隔离），同一插件可在多个 server 各注册一条；
+ * - `seq` 是宿主分配的注册序号，用于生成唯一渲染 key，避免同 id 条目触发 Vue key 冲突。
+ */
+export type PluginRegisteredToolbarAction = PluginToolbarAction & {
+  /** 注册该动作的插件 id（宿主注入）。 */
+  readonly pluginId: string;
+  /** 注册该动作的 server key（宿主注入）。 */
+  readonly serverSocket: string;
+  /** 宿主分配的注册序号（全局单调递增）。 */
+  readonly seq: number;
+};
+
+/**
  * `host.mountOverlay` 的返回值句柄。
  *
  * 说明：
@@ -251,6 +267,73 @@ export type PluginSettingsContribution = Omit<PluginSettingsItemInput, "keywords
  * 目的：id 会作为 DOM 锚点值（`data-settings-item`）使用，限制字符集可避免选择器转义问题。
  */
 export const PLUGIN_SETTINGS_ITEM_ID_PATTERN = /^[A-Za-z0-9._:-]{1,64}$/;
+
+/**
+ * 插件注册的「发送类型」（宿主 composer 的消息类型下拉项）。
+ *
+ * 说明：
+ * - 发送类型是插件在聊天输入区暴露的一种消息形态（如 Markdown、投票、位置）；
+ * - 只有通过该契约注册、且 manifest 同时声明了对应 domain 的插件，
+ *   其发送类型才会出现在宿主类型下拉里（注册即显示）；
+ * - manifest 未声明该 domain 时注册会被拒绝（不显示、不报错）。
+ */
+export type PluginMessageTypeInput = {
+  /** 消息 domain 标识；必须出现在 manifest 声明的 provides_domains 中，否则注册被拒绝。 */
+  domain: string;
+  /** 下拉中的显示名（插件自行本地化，可传读取 ctx.server.lang 的回调）。 */
+  label: string | (() => string);
+  /** domain 版本；缺省取 manifest 声明值，再兜底 "1.0.0"。 */
+  domainVersion?: string;
+  /** 展示色彩变量；缺省按注册序轮转 ext-a / ext-b / ext-c。 */
+  colorVar?: "--cp-domain-ext-a" | "--cp-domain-ext-b" | "--cp-domain-ext-c";
+  /** 排序权重，越小越靠前。 */
+  order?: number;
+  /**
+   * 输入区组件（可选）。
+   *
+   * 说明：缺省时回退到 `ctx.domains.composer(domain)` 已写入的绑定组件；
+   * 最终生效的组件由宿主统一写入 domains 绑定，因此下拉里出现的 domain
+   * 必然能从 `getBinding(domain).composer` 取到组件，不会落入降级提示分支。
+   */
+  component?: Component;
+};
+
+/**
+ * 发送类型注册表中的记录（来源信息由宿主注入，插件无法伪造）。
+ */
+export type PluginMessageTypeContribution = {
+  /** 消息 domain 标识（同时是下拉项的稳定键）。 */
+  readonly domain: string;
+  /** 下拉显示名（已解析）。 */
+  readonly label: string;
+  /** domain 版本。 */
+  readonly domainVersion: string;
+  /** 展示色彩变量。 */
+  readonly colorVar: "--cp-domain-ext-a" | "--cp-domain-ext-b" | "--cp-domain-ext-c";
+  /** 规范化后的排序值。 */
+  readonly order: number;
+  /** 注册该发送类型的插件 id（宿主注入）。 */
+  readonly pluginId: string;
+  /** 注册该发送类型的插件版本（宿主注入）。 */
+  readonly pluginVersion: string;
+  /** 归一化 server key（宿主注入）。 */
+  readonly serverSocket: string;
+};
+
+/**
+ * 发送类型注册能力（宿主注入给插件的服务）。
+ */
+export type PluginMessageTypesApi = {
+  /**
+   * 注册一个发送类型，返回反注册函数（幂等）。
+   *
+   * 说明：
+   * - 需要 manifest 声明 `ui` 权限；
+   * - manifest 未声明该 domain 时注册被拒绝（该发送类型不显示）；
+   * - 注册随插件 fiber 生命周期自动反注册（停用/卸载插件即从类型下拉消失）。
+   */
+  register(input: PluginMessageTypeInput): () => void;
+};
 
 /**
  * 注入给插件的运行时上下文（Host API）。

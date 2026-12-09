@@ -6,9 +6,14 @@
  * PRD 对照：
  * - P0-S1 服务器管理：新增/编辑/删除服务器条目（socket、备注名、TLS 信任策略、通知模式）。
  *
+ * 布局（方案 A · 控制台双栏）：
+ * - 左栏「服务器目录」：搜索 + 目录列表（当前服务器实心 LED、非默认 TLS 策略徽章、置顶标记）。
+ * - 右栏「详情 / 编辑」：常驻表单 + 保存/取消/置顶/设为当前 + 危险操作区；编辑不发生在列表行内，列表永不位移。
+ * - 页面底部「高级：本机维护」：默认折叠的调试/本地清理入口。
+ *
  * 分层说明（Clean Architecture）：
  * - 本页面仅负责展示层交互，直接编辑展示层 store：`src/features/server-connection/rack/presentation/store/serverList.ts`。
- * - 若后续需要接入真实持久化（DB），可通过端口抽象完成替换，UI 契约保持稳定。
+ * - 目录视图模型（过滤 / 选中项 / 徽章语义）位于 `presentation/composables/useServerRackList.ts`。
  */
 
 import { computed, reactive, ref, watch } from "vue";
@@ -17,34 +22,40 @@ import { useRouter } from "vue-router";
 import { createLogger } from "@/shared/utils/logger";
 import { toast } from "@/shared/utils/toast";
 import MonoTag from "@/shared/ui/MonoTag.vue";
+import AppIcon from "@/shared/ui/AppIcon.vue";
+import ErrorBoundary from "@/shared/ui/ErrorBoundary.vue";
+import PageHeader from "@/shared/ui/PageHeader.vue";
 import { useCurrentWorkspaceMaintenance } from "@/features/server-connection/scope-lifecycle/presentation/composables/useCurrentWorkspaceMaintenance";
 import { useServerLogout } from "../composables/useServerLogout";
 import {
   addServer,
   currentServerSocket,
   removeServerById,
-  setServerSocket,
   serverRacks,
+  setServerSocket,
   togglePinServerById,
   updateServerRack,
   type ServerRack,
 } from "../store";
-import ErrorBoundary from '@/shared/ui/ErrorBoundary.vue';
-import PageHeader from '@/shared/ui/PageHeader.vue';
-
-type DraftRack = {
-  id: string;
-  name: string;
-  serverSocket: string;
-  note: string;
-  tlsPolicy: ServerRack["tlsPolicy"];
-  tlsFingerprint: ServerRack["tlsFingerprint"];
-  notifyMode: ServerRack["notifyMode"];
-};
+import ServerRackBadge from "../components/ServerRackBadge.vue";
+import ServerRackEditor from "../components/ServerRackEditor.vue";
+import ServerRackRail from "../components/ServerRackRail.vue";
+import {
+  createEmptyDraft,
+  draftFromRack,
+  notifyBadgeTone,
+  NOTIFY_BADGE_LABEL_KEYS,
+  NOTIFY_BADGE_TITLE_KEYS,
+  TLS_BADGE_LABEL_KEYS,
+  TLS_BADGE_TITLE_KEYS,
+  tlsBadgeTone,
+  useServerRackList,
+} from "../composables/useServerRackList";
 
 const logger = createLogger("ServerManagerPage");
 const { t } = useI18n();
 const router = useRouter();
+
 const {
   clearConfirm,
   clearing,
@@ -58,46 +69,34 @@ const {
 const clearConfirmPlaceholder = computed(() => t("clear_confirm_placeholder", { token: clearConfirmToken }));
 
 const { loggingOut, logoutServer } = useServerLogout();
+
+const {
+  query,
+  selectedId,
+  editorMode,
+  visibleRacks,
+  selectedRack,
+  selectRack,
+  startCreate,
+} = useServerRackList();
+
+/** 表单草稿（右栏编辑对象）。 */
+const draft = reactive(createEmptyDraft());
+/** 保存失败提示。 */
+const editorError = ref("");
+/** 指纹校验提示。 */
+const fingerprintError = ref("");
+/** 高级区（工作区维护）是否展开。 */
+const advancedOpen = ref(false);
+
 /** 正在确认退出登录的服务器条目。 */
 const logoutTarget = ref<ServerRack | null>(null);
 const showLogoutConfirm = ref(false);
 const logoutError = ref("");
 
-const creating = reactive({
-  name: "",
-  serverSocket: "",
-});
-
-const editingId = ref<string>("");
-const draft = reactive<DraftRack>({
-  id: "",
-  name: "",
-  serverSocket: "",
-  note: "",
-  tlsPolicy: "strict",
-  tlsFingerprint: "",
-  notifyMode: "notify",
-});
-
-function resetDraft(): void {
-  draft.id = "";
-  draft.name = "";
-  draft.serverSocket = "";
-  draft.note = "";
-  draft.tlsPolicy = "strict";
-  draft.tlsFingerprint = "";
-  draft.notifyMode = "notify";
-}
-
-function applyRackToDraft(rack: ServerRack): void {
-  draft.id = rack.id;
-  draft.name = rack.name;
-  draft.serverSocket = rack.serverSocket;
-  draft.note = rack.note;
-  draft.tlsPolicy = rack.tlsPolicy;
-  draft.tlsFingerprint = rack.tlsFingerprint;
-  draft.notifyMode = rack.notifyMode;
-}
+/** 正在确认移除的服务器条目。 */
+const removeTarget = ref<ServerRack | null>(null);
+const showRemoveConfirm = ref(false);
 
 /**
  * 归一化 TLS 证书指纹字符串为紧凑的 hex 格式。
@@ -113,8 +112,7 @@ function applyRackToDraft(rack: ServerRack): void {
 function normalizeFingerprint(raw: string): string {
   const s = String(raw ?? "").trim().toLowerCase();
   if (!s) return "";
-  const hex = s.replace(/[^0-9a-f]/g, "");
-  return hex;
+  return s.replace(/[^0-9a-f]/g, "");
 }
 
 /**
@@ -129,89 +127,238 @@ function computeActiveSocket(): string {
 const activeSocket = computed(computeActiveSocket);
 
 /**
- * 开始编辑某个 rack：将字段拷贝到本地 draft 缓冲区。
+ * 计算当前表单是否有未保存改动。
  *
- * @param rack - 需要编辑的 rack。
+ * @returns 有改动则为 `true`。
  */
-function beginEdit(rack: ServerRack): void {
-  editingId.value = rack.id;
-  applyRackToDraft(rack);
-}
+const dirty = computed<boolean>(() => {
+  if (editorMode.value === "create") {
+    return Boolean(draft.name.trim() || draft.serverSocket.trim() || draft.note.trim());
+  }
+  const rack = selectedRack.value;
+  if (!rack) return false;
+  return (
+    draft.name !== rack.name ||
+    draft.serverSocket.trim() !== rack.serverSocket ||
+    draft.note !== rack.note ||
+    draft.tlsPolicy !== rack.tlsPolicy ||
+    normalizeFingerprint(draft.tlsFingerprint) !== rack.tlsFingerprint ||
+    draft.notifyMode !== rack.notifyMode
+  );
+});
 
 /**
- * 退出编辑态并清空 draft 缓冲区。
+ * 计算右栏标题。
+ *
+ * @returns 标题文案。
  */
-function cancelEdit(): void {
-  editingId.value = "";
-  resetDraft();
-}
+const detailTitle = computed<string>(() => {
+  if (editorMode.value === "create") return t("servers_add_title");
+  return selectedRack.value?.name ?? t("servers_detail_title");
+});
 
 /**
- * 将当前 draft 的修改应用到 rack store。
+ * 判断当前编辑对象是否为工作区当前服务器。
  *
- * @returns 保存成功则为 `true`。
+ * @returns 是当前服务器则为 `true`。
  */
-function saveEdit(): boolean {
-  if (!editingId.value) return false;
-  const ok = updateServerRack(editingId.value, {
+const isCurrentTarget = computed<boolean>(() => {
+  const rack = selectedRack.value;
+  if (!rack) return false;
+  return rack.serverSocket === activeSocket.value;
+});
+
+/**
+ * 计算右栏 TLS 徽章。
+ *
+ * @returns 徽章展示信息；无编辑对象时为 `null`。
+ */
+const tlsBadge = computed(() => {
+  const rack = selectedRack.value;
+  if (!rack) return null;
+  return {
+    label: t(TLS_BADGE_LABEL_KEYS[rack.tlsPolicy]),
+    title: t(TLS_BADGE_TITLE_KEYS[rack.tlsPolicy]),
+    tone: tlsBadgeTone(rack.tlsPolicy),
+  };
+});
+
+/**
+ * 计算右栏通知模式徽章。
+ *
+ * @returns 徽章展示信息；无编辑对象时为 `null`。
+ */
+const notifyBadge = computed(() => {
+  const rack = selectedRack.value;
+  if (!rack) return null;
+  return {
+    label: t(NOTIFY_BADGE_LABEL_KEYS[rack.notifyMode]),
+    title: t(NOTIFY_BADGE_TITLE_KEYS[rack.notifyMode]),
+    tone: notifyBadgeTone(rack.notifyMode),
+  };
+});
+
+/**
+ * 计算置顶按钮文案。
+ *
+ * @returns 置顶/取消置顶文案。
+ */
+const pinLabel = computed<string>(() => {
+  const rack = selectedRack.value;
+  return rack?.pinned ? t("servers_unpin") : t("servers_pin");
+});
+
+/**
+ * 加载草稿：按当前模式从 store 重新填充，避免残留过期编辑缓冲。
+ *
+ * @returns 无返回值。
+ */
+function loadDraft(): void {
+  editorError.value = "";
+  fingerprintError.value = "";
+  if (editorMode.value === "create") {
+    Object.assign(draft, createEmptyDraft());
+    return;
+  }
+  const rack = selectedRack.value;
+  if (!rack) {
+    Object.assign(draft, createEmptyDraft());
+    return;
+  }
+  Object.assign(draft, draftFromRack(rack));
+}
+
+watch([selectedId, editorMode], loadDraft, { immediate: true });
+
+/**
+ * 保存当前表单（新增或更新）。
+ *
+ * @returns 无返回值。
+ */
+function handleSave(): void {
+  editorError.value = "";
+  fingerprintError.value = "";
+
+  const socket = draft.serverSocket.trim();
+  if (!socket) {
+    editorError.value = t("servers_error_socket_empty");
+    return;
+  }
+
+  let fingerprint = "";
+  if (draft.tlsPolicy === "trust_fingerprint") {
+    fingerprint = normalizeFingerprint(draft.tlsFingerprint);
+    if (!fingerprint) {
+      fingerprintError.value = t("servers_error_fingerprint_required");
+      return;
+    }
+    if (!/^[0-9a-f]{64}$/.test(fingerprint)) {
+      fingerprintError.value = t("servers_error_fingerprint_invalid");
+      return;
+    }
+  }
+
+  if (editorMode.value === "create") {
+    addServer(socket, draft.name.trim());
+    logger.info("Action: servers_server_added", { socket });
+    const created = serverRacks.value.find((rack) => rack.serverSocket === socket);
+    if (created) selectRack(created.id);
+    toast.success(t("servers_added_done"));
+    return;
+  }
+
+  const id = selectedId.value;
+  if (!id) return;
+  const ok = updateServerRack(id, {
     name: draft.name,
     serverSocket: draft.serverSocket,
     note: draft.note,
     tlsPolicy: draft.tlsPolicy,
-    tlsFingerprint: normalizeFingerprint(draft.tlsFingerprint),
+    tlsFingerprint: fingerprint,
     notifyMode: draft.notifyMode,
   });
   if (!ok) {
-    logger.warn("Action: servers_rack_update_rejected", {
-      id: editingId.value,
-      serverSocket: draft.serverSocket,
-    });
-    return false;
+    editorError.value = t("servers_error_socket_taken");
+    logger.warn("Action: servers_rack_update_rejected", { id, serverSocket: draft.serverSocket });
+    return;
   }
-  cancelEdit();
-  return true;
+  loadDraft();
+  toast.success(t("servers_saved"));
 }
 
 /**
- * 从“新增表单”添加 rack，并将其作为当前 active server（用于预览/连接）。
- */
-function handleCreate(): void {
-  const socket = creating.serverSocket.trim();
-  if (!socket) return;
-  addServer(socket, creating.name.trim());
-  logger.info("Action: servers_server_added", { socket });
-  creating.name = "";
-  creating.serverSocket = "";
-}
-
-/**
- * 删除 rack，并保持 UI 稳定（若删除的是当前编辑行，则先退出编辑态）。
+ * 放弃未保存的改动。
  *
- * @param id - rack id。
+ * @returns 无返回值。
  */
-function handleRemove(id: string): void {
-  if (editingId.value === id) cancelEdit();
-  const rack = serverRacks.value.find((item) => item.id === id) ?? null;
-  removeServerById(id);
-  logger.info("Action: servers_server_removed", { id, socket: rack?.serverSocket ?? "" });
+function handleRevert(): void {
+  loadDraft();
+}
+
+/**
+ * 切换当前编辑对象的置顶状态。
+ *
+ * @returns 无返回值。
+ */
+function handleTogglePin(): void {
+  const rack = selectedRack.value;
+  if (!rack) return;
+  togglePinServerById(rack.id);
+}
+
+/**
+ * 把当前编辑对象设为工作区当前服务器。
+ *
+ * 说明：切换 socket 会清理上一个 server 的本地 scope，因此必须由用户显式触发。
+ *
+ * @returns 无返回值。
+ */
+function handleSetCurrent(): void {
+  const rack = selectedRack.value;
+  if (!rack) return;
+  setServerSocket(rack.serverSocket);
+  toast.success(t("servers_set_current_done"));
+}
+
+/**
+ * 打开「移除服务器」确认弹窗。
+ *
+ * @returns 无返回值。
+ */
+function requestRemove(): void {
+  const rack = selectedRack.value;
+  if (!rack) return;
+  removeTarget.value = rack;
+  showRemoveConfirm.value = true;
+}
+
+/**
+ * 确认移除服务器条目。
+ *
+ * @returns 无返回值。
+ */
+function handleRemove(): void {
+  const rack = removeTarget.value;
+  if (!rack) return;
+  showRemoveConfirm.value = false;
+  removeServerById(rack.id);
+  logger.info("Action: servers_server_removed", { id: rack.id, socket: rack.serverSocket });
   if (serverRacks.value.length === 0) {
     void router.replace("/login");
+    return;
   }
-}
-
-async function handleClearWorkspace(): Promise<void> {
-  await clearCurrentWorkspaceLocalData();
-  if (!clearError.value) {
-    void router.replace("/login");
-  }
+  const current = serverRacks.value.find((item) => item.serverSocket === activeSocket.value);
+  selectRack((current ?? serverRacks.value[0]).id);
 }
 
 /**
  * 打开「退出登录」确认弹窗。
  *
- * @param rack - 目标服务器条目。
+ * @returns 无返回值。
  */
-function requestLogout(rack: ServerRack): void {
+function requestLogout(): void {
+  const rack = selectedRack.value;
+  if (!rack) return;
   logoutTarget.value = rack;
   logoutError.value = "";
   showLogoutConfirm.value = true;
@@ -221,6 +368,8 @@ function requestLogout(rack: ServerRack): void {
  * 确认退出登录：吊销该服务器 token 并清理其本地会话。
  *
  * 说明：退出的是当前活动服务器时回到登录页；退出其它服务器时仅清空该服务器的登录态，保留条目。
+ *
+ * @returns 无返回值。
  */
 async function handleLogout(): Promise<void> {
   const rack = logoutTarget.value;
@@ -248,56 +397,32 @@ async function handleLogout(): Promise<void> {
 }
 
 /**
- * 选择某个 rack 作为当前 active server（用于预览/连接）。
- *
- * @param socket - 目标服务器 Socket 地址。
- */
-function selectRack(socket: string): void {
-  setServerSocket(socket);
-}
-
-/**
- * 判断 rack 行是否还有可展示的补充信息（仅保留条件性信息：TLS 指纹、备注）。
- *
- * 说明：TLS 策略与通知模式属于编辑态配置项，展示行不再重复渲染，避免信息冗余。
- *
- * @param rack - 服务器条目。
- * @returns 存在可展示补充信息时为 `true`。
- */
-function hasRackDetails(rack: ServerRack): boolean {
-  return Boolean((rack.tlsPolicy === "trust_fingerprint" && rack.tlsFingerprint) || rack.note);
-}
-
-/**
- * watch 源：active socket。
- *
- * @returns 当前 active socket。
- */
-function watchActiveSocket(): string {
-  return activeSocket.value;
-}
-
-/**
- * 当 active rack 变化时，避免遗留过期的编辑缓冲区。
+ * 清除当前工作区本地数据。
  *
  * @returns 无返回值。
  */
-function handleActiveSocketChange(): void {
-  if (editingId.value) cancelEdit();
+async function handleClearWorkspace(): Promise<void> {
+  await clearCurrentWorkspaceLocalData();
+  if (!clearError.value) {
+    void router.replace("/login");
+  }
 }
 
-watch(watchActiveSocket, handleActiveSocketChange);
-
-// 关闭弹窗时清理退出登录上下文与错误提示
+// 关闭弹窗时清理上下文与错误提示
 watch(showLogoutConfirm, (visible) => {
   if (visible) return;
   logoutTarget.value = null;
   logoutError.value = "";
 });
+
+watch(showRemoveConfirm, (visible) => {
+  if (visible) return;
+  removeTarget.value = null;
+});
 </script>
 
 <template>
-  <!-- 页面：ServerManagerPage｜职责：服务器管理（新增/编辑/删除/置顶/策略）｜交互：编辑行、保存/取消、选择当前 rack -->
+  <!-- 页面：ServerManagerPage｜职责：服务器管理（目录 / 详情编辑 / 维护）｜交互：选中、编辑、保存、设为当前、退出登录、移除 -->
   <!-- 区块：<main> .cp-servers -->
   <main class="cp-servers">
     <ErrorBoundary>
@@ -317,158 +442,121 @@ watch(showLogoutConfirm, (visible) => {
         </template>
       </PageHeader>
 
-      <!-- Create -->
-      <section class="cp-servers__create">
-        <!-- 新增表单 -->
-        <div class="cp-servers__createTitle">{{ t("servers_add_rack") }}</div>
-        <div class="cp-servers__createGrid">
-          <div class="cp-servers__field">
-            <div class="cp-servers__label">{{ t("server_name_placeholder") }}</div>
-            <t-input v-model="creating.name" :placeholder="t('server_name_placeholder')" clearable />
-          </div>
-          <div class="cp-servers__field wide">
-            <div class="cp-servers__label">{{ t("server_socket_required") }}</div>
-            <t-input v-model="creating.serverSocket" clearable />
-          </div>
-          <div class="cp-servers__actions">
-            <button class="cp-servers__btn primary" type="button" @click="handleCreate">{{ t("server_add") }}</button>
-          </div>
-        </div>
-      </section>
+      <!-- 两栏主体：左目录 / 右详情 -->
+      <div class="cp-servers__layout">
+        <!-- 左栏：服务器目录 -->
+        <ServerRackRail
+          :racks="visibleRacks"
+          :current-socket="activeSocket"
+          :selected-id="selectedId"
+          :query="query"
+          :total-count="serverRacks.length"
+          @update:query="query = $event"
+          @select="selectRack"
+          @create="startCreate"
+        />
 
-      <section class="cp-servers__maintenance">
-        <div class="cp-servers__createTitle">{{ t("workspace_maintenance") }}</div>
-        <div class="cp-servers__maintenanceGrid">
-          <div class="cp-servers__field">
-            <div class="cp-servers__label">{{ t("server_socket_label") }}</div>
-            <MonoTag :value="maintenanceSocket || '—'" :title="t('server_socket_label')" :copyable="true" />
-          </div>
-          <div class="cp-servers__field">
-            <div class="cp-servers__label">{{ t("known_server_id") }}</div>
-            <MonoTag :value="knownServerId || '—'" :title="t('known_server_id')" :copyable="true" />
-          </div>
-          <div class="cp-servers__field">
-            <div class="cp-servers__label">{{ t("scope_key") }}</div>
-            <MonoTag :value="scopeKey || '—'" :title="t('scope_key_title')" :copyable="true" />
-          </div>
-          <div class="cp-servers__field wide">
-            <div class="cp-servers__label">{{ t("local_cleanup") }}</div>
-            <div class="cp-servers__maintenanceHint">
-              {{ t("local_cleanup_desc") }}
+        <!-- 右栏：详情 / 编辑 -->
+        <section class="cp-servers__detail">
+          <header class="cp-servers__detailHead">
+            <span class="cp-servers__detailTitle">{{ detailTitle }}</span>
+            <div class="cp-servers__detailBadges">
+              <ServerRackBadge v-if="tlsBadge" :label="tlsBadge.label" :tone="tlsBadge.tone" :title="tlsBadge.title" />
+              <ServerRackBadge v-if="notifyBadge" :label="notifyBadge.label" :tone="notifyBadge.tone" :title="notifyBadge.title" />
+              <ServerRackBadge v-if="isCurrentTarget" :label="t('servers_current_badge')" tone="accent" />
             </div>
+          </header>
+
+          <!-- 表单 -->
+          <ServerRackEditor
+            v-if="selectedRack || editorMode === 'create'"
+            :draft="draft"
+            :mode="editorMode"
+            :error="editorError"
+            :fingerprint-error="fingerprintError"
+          />
+          <div v-else class="cp-servers__detailHint">{{ t("servers_no_selection") }}</div>
+
+          <!-- 主操作 -->
+          <div class="cp-servers__detailActions">
+            <button class="cp-servers__btn primary" type="button" data-testid="servers-save" :disabled="!dirty" @click="handleSave">
+              {{ editorMode === 'create' ? t("server_add") : t("rack_edit_save") }}
+            </button>
+            <button class="cp-servers__btn" type="button" :disabled="!dirty" @click="handleRevert">
+              {{ t("rack_edit_cancel") }}
+            </button>
+            <button class="cp-servers__btn" type="button" :disabled="editorMode === 'create'" @click="handleTogglePin">
+              {{ pinLabel }}
+            </button>
+            <button
+              class="cp-servers__btn"
+              type="button"
+              :disabled="editorMode === 'create' || isCurrentTarget"
+              @click="handleSetCurrent"
+            >
+              {{ t("servers_set_current") }}
+            </button>
           </div>
-          <div class="cp-servers__field wide">
-            <div class="cp-servers__maintenanceActions">
-              <t-input v-model="clearConfirm" :placeholder="clearConfirmPlaceholder" clearable />
-              <button class="cp-servers__btn danger" type="button" :disabled="clearing" @click="handleClearWorkspace">
-                {{ clearing ? t("clearing") : t("clear_workspace_data") }}
+
+          <div class="cp-servers__rule" />
+
+          <!-- 危险操作 -->
+          <div class="cp-servers__danger">
+            <div class="cp-servers__dangerTitle">{{ t("servers_danger_title") }}</div>
+            <div class="cp-servers__dangerActions">
+              <button class="cp-servers__btn" type="button" :disabled="editorMode === 'create'" @click="requestLogout">
+                {{ t("logout") }}
+              </button>
+              <button class="cp-servers__btn danger" type="button" :disabled="editorMode === 'create'" @click="requestRemove">
+                {{ t("servers_remove_server") }}
               </button>
             </div>
-            <div v-if="clearError" class="cp-servers__error">{{ clearError }}</div>
           </div>
-        </div>
-      </section>
+        </section>
+      </div>
 
-      <!-- List -->
-      <section class="cp-servers__listWrap">
-        <!-- 服务器列表 -->
-        <header class="cp-servers__listHead">
-          <div class="cp-servers__listTitle">{{ t("rack_list") }}</div>
-          <div class="cp-servers__listMeta">
-            <span class="cp-servers__muted">{{ t("rack_list_count") }}</span>
-            <span class="cp-servers__mono">{{ serverRacks.length }}</span>
-          </div>
-        </header>
+      <!-- 高级区：工作区维护（默认折叠） -->
+      <section class="cp-servers__advanced">
+        <button
+          class="cp-servers__advancedToggle"
+          type="button"
+          :aria-expanded="advancedOpen"
+          @click="advancedOpen = !advancedOpen"
+        >
+          <AppIcon class="cp-servers__advancedChevron" name="chevron-down" :size="14" :data-open="String(advancedOpen)" />
+          <span>{{ t("servers_advanced_title") }}</span>
+        </button>
 
-        <div class="cp-servers__list">
-          <article
-            v-for="rack in serverRacks"
-            :key="rack.id"
-            class="cp-rackRow"
-            :data-active="rack.serverSocket === activeSocket"
-          >
-            <!-- 选择当前 rack -->
-            <button class="cp-rackRow__select" type="button" @click="selectRack(rack.serverSocket)">
-              <span class="cp-rackRow__led" aria-hidden="true"></span>
-              <span class="cp-rackRow__selectText">{{ t("rack_use") }}</span>
-            </button>
-
-            <!-- 内容 -->
-            <div class="cp-rackRow__body">
-              <div class="cp-rackRow__top">
-                <div class="cp-rackRow__name">{{ rack.name }}</div>
-                <div class="cp-rackRow__tags">
-                  <MonoTag :value="rack.serverSocket" :title="t('server_socket_label')" :copyable="true" />
-                  <span v-if="rack.pinned" class="cp-rackRow__pill">{{ t("rack_pinned") }}</span>
-                </div>
-              </div>
-
-              <!-- 展示态：仅保留条件性补充信息（TLS 指纹 / 备注） -->
-              <template v-if="editingId !== rack.id">
-                <div v-if="hasRackDetails(rack)" class="cp-rackRow__meta">
-                  <div v-if="rack.tlsPolicy === 'trust_fingerprint' && rack.tlsFingerprint" class="cp-rackRow__kv wide">
-                    <span class="cp-rackRow__k">{{ t("rack_kv_fp") }}</span>
-                    <span class="cp-rackRow__v">{{ rack.tlsFingerprint.slice(0, 12) }}…</span>
-                  </div>
-                  <div v-if="rack.note" class="cp-rackRow__kv wide">
-                    <span class="cp-rackRow__k">{{ t("rack_kv_note") }}</span>
-                    <span class="cp-rackRow__v">{{ rack.note }}</span>
-                  </div>
-                </div>
-              </template>
-
-              <!-- 编辑态 -->
-              <div v-else class="cp-rackRow__edit">
-                <div class="cp-rackRow__editGrid">
-                  <div class="cp-rackRow__field">
-                    <div class="cp-rackRow__label">{{ t("rack_edit_name") }}</div>
-                    <t-input v-model="draft.name" clearable />
-                  </div>
-                  <div class="cp-rackRow__field">
-                    <div class="cp-rackRow__label">{{ t("rack_edit_socket") }}</div>
-                    <t-input v-model="draft.serverSocket" clearable />
-                  </div>
-                  <div class="cp-rackRow__field">
-                    <div class="cp-rackRow__label">{{ t("rack_edit_tls_policy") }}</div>
-                    <t-select v-model="draft.tlsPolicy">
-                      <t-option value="strict" :label="t('tls_policy_strict')" />
-                      <t-option value="trust_fingerprint" :label="t('tls_policy_trust_fingerprint')" />
-                      <t-option value="insecure" :label="t('tls_policy_insecure')" />
-                    </t-select>
-                  </div>
-                  <div v-if="draft.tlsPolicy === 'trust_fingerprint'" class="cp-rackRow__field wide">
-                    <div class="cp-rackRow__label">{{ t("rack_edit_tls_fingerprint") }}</div>
-                    <t-input v-model="draft.tlsFingerprint" :placeholder="t('fp_placeholder')" clearable />
-                  </div>
-                  <div class="cp-rackRow__field">
-                    <div class="cp-rackRow__label">{{ t("rack_edit_notify_mode") }}</div>
-                    <t-select v-model="draft.notifyMode">
-                      <t-option value="notify" :label="t('settings_recv_notify')" />
-                      <t-option value="silent" :label="t('settings_recv_silent')" />
-                      <t-option value="none" :label="t('settings_no_recv')" />
-                    </t-select>
-                  </div>
-                  <div class="cp-rackRow__field wide">
-                    <div class="cp-rackRow__label">{{ t("rack_edit_note") }}</div>
-                    <t-input v-model="draft.note" :placeholder="t('rack_note_placeholder')" />
-                  </div>
-                </div>
-
-                <div class="cp-rackRow__editActions">
-                  <button class="cp-rackRow__btn primary" type="button" @click="saveEdit">{{ t("rack_edit_save") }}</button>
-                  <button class="cp-rackRow__btn" type="button" @click="cancelEdit">{{ t("rack_edit_cancel") }}</button>
-                </div>
+        <div v-show="advancedOpen" class="cp-servers__maintenance">
+          <div class="cp-servers__maintenanceGrid">
+            <div class="cp-servers__field">
+              <div class="cp-servers__label">{{ t("server_socket_label") }}</div>
+              <MonoTag :value="maintenanceSocket || '—'" :title="t('server_socket_label')" :copyable="true" />
+            </div>
+            <div class="cp-servers__field">
+              <div class="cp-servers__label">{{ t("known_server_id") }}</div>
+              <MonoTag :value="knownServerId || '—'" :title="t('known_server_id')" :copyable="true" />
+            </div>
+            <div class="cp-servers__field">
+              <div class="cp-servers__label">{{ t("scope_key") }}</div>
+              <MonoTag :value="scopeKey || '—'" :title="t('scope_key_title')" :copyable="true" />
+            </div>
+            <div class="cp-servers__field wide">
+              <div class="cp-servers__label">{{ t("local_cleanup") }}</div>
+              <div class="cp-servers__maintenanceHint">
+                {{ t("local_cleanup_desc") }}
               </div>
             </div>
-
-            <!-- 操作 -->
-            <div class="cp-rackRow__ops">
-              <button class="cp-rackRow__op" type="button" @click="togglePinServerById(rack.id)">{{ t("pin_server") }}</button>
-              <button v-if="editingId !== rack.id" class="cp-rackRow__op" type="button" @click="beginEdit(rack)">{{ t("edit") }}</button>
-              <button class="cp-rackRow__op" type="button" :disabled="loggingOut" @click="requestLogout(rack)">{{ t("logout") }}</button>
-              <button class="cp-rackRow__op danger" type="button" @click="handleRemove(rack.id)">{{ t("remove") }}</button>
+            <div class="cp-servers__field wide">
+              <div class="cp-servers__maintenanceActions">
+                <t-input v-model="clearConfirm" :placeholder="clearConfirmPlaceholder" clearable />
+                <button class="cp-servers__btn danger" type="button" :disabled="clearing" @click="handleClearWorkspace">
+                  {{ clearing ? t("clearing") : t("clear_workspace_data") }}
+                </button>
+              </div>
+              <div v-if="clearError" class="cp-servers__error">{{ clearError }}</div>
             </div>
-          </article>
+          </div>
         </div>
       </section>
 
@@ -490,17 +578,34 @@ watch(showLogoutConfirm, (visible) => {
         <div v-if="logoutTarget" class="cp-servers__logoutTarget">{{ logoutTarget.name }} · {{ logoutTarget.serverSocket }}</div>
         <div v-if="logoutError" class="cp-servers__error">{{ logoutError }}</div>
       </t-dialog>
+
+      <!-- 移除服务器确认弹窗 -->
+      <t-dialog
+        attach="body"
+        v-model:visible="showRemoveConfirm"
+        :header="t('servers_remove_confirm_title')"
+        :confirm-btn="{
+          content: t('remove'),
+          theme: 'danger',
+        }"
+        :cancel-btn="t('cancel')"
+        @confirm="handleRemove"
+      >
+        <p>{{ t("servers_remove_confirm_desc", { name: removeTarget?.name ?? "" }) }}</p>
+        <div v-if="removeTarget" class="cp-servers__logoutTarget">{{ removeTarget.name }} · {{ removeTarget.serverSocket }}</div>
+      </t-dialog>
     </ErrorBoundary>
   </main>
 </template>
 
 <style scoped lang="scss">
-/* 样式：服务器管理页｜布局：工作台骨架 + PageHeader + 表单卡/透明列表区｜约束：桌面列表内滚动、窄屏整页滚动 */
+/* 样式：服务器管理页｜布局：工作台骨架 + PageHeader + 左右两栏 + 底部折叠高级区｜约束：两栏等高各自滚动，窄屏上下堆叠 */
 
 /* 页面骨架：8px 留白 + 单张玻璃面 */
 .cp-servers {
   @include cp-workspace;
 
+  gap: 8px;
   overflow: hidden;
 }
 
@@ -517,46 +622,156 @@ watch(showLogoutConfirm, (visible) => {
   @include cp-section-label;
 }
 
-/* 新增/维护模块：共享玻璃面上的内容卡 */
-.cp-servers__create,
+/* 两栏主体：左目录固定宽 + 右详情自适应 */
+.cp-servers__layout {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  gap: 10px;
+}
+
+/* 右栏详情面板 */
+.cp-servers__detail {
+  @include cp-card;
+
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px;
+}
+
+/* 右栏头部：标题 + 徽章 */
+.cp-servers__detailHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cp-servers__detailTitle {
+  @include cp-section-title;
+
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cp-servers__detailBadges {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* 无选中对象时的占位提示 */
+.cp-servers__detailHint {
+  padding: 24px 12px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--cp-text-muted);
+  text-align: center;
+}
+
+/* 主操作区 */
+.cp-servers__detailActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* 动作按钮：统一胶囊（primary=highlight / danger=状态 token） */
+.cp-servers__btn {
+  @include cp-pill-button;
+}
+
+.cp-servers__btn.primary {
+  @include cp-pill-button(primary);
+}
+
+.cp-servers__btn.danger {
+  @include cp-pill-button(danger);
+}
+
+/* 分隔线：工作台内使用极细一条 */
+.cp-servers__rule {
+  height: 1px;
+  background: var(--cp-border-light);
+}
+
+/* 危险操作区 */
+.cp-servers__danger {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cp-servers__dangerTitle {
+  @include cp-section-label;
+}
+
+.cp-servers__dangerActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* 高级区：页面底部，默认折叠 */
+.cp-servers__advanced {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cp-servers__advancedToggle {
+  @include cp-section-label;
+
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--cp-text-muted);
+  cursor: pointer;
+  transition:
+    background-color var(--cp-fast) var(--cp-ease),
+    color var(--cp-fast) var(--cp-ease);
+}
+
+.cp-servers__advancedToggle:hover {
+  background: var(--cp-hover-bg);
+  color: var(--cp-text);
+}
+
+/* 展开指示：箭头旋转 */
+.cp-servers__advancedChevron {
+  transition: transform var(--cp-fast) var(--cp-ease);
+}
+
+.cp-servers__advancedChevron[data-open="true"] {
+  transform: rotate(180deg);
+}
+
+/* 维护区内容卡 */
 .cp-servers__maintenance {
   @include cp-card;
 
   padding: 12px;
 }
 
-/* 列表区域：共享玻璃面上的透明区域，头部固定、行列表内部滚动 */
-.cp-servers__listWrap {
-  @include cp-region;
-
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  overflow: hidden;
-}
-
-/* 面板标题：display 字体小标题 */
-.cp-servers__createTitle {
-  font-family: var(--cp-font-display);
-  font-weight: 700;
-  font-size: 14px;
-  letter-spacing: 0.04em;
-  color: var(--cp-text);
-}
-
-/* 新增栅格：名称 / socket / 主操作 */
-.cp-servers__createGrid {
-  margin-top: 12px;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
-  align-items: end;
-  gap: 12px;
-}
-
 .cp-servers__maintenanceGrid {
-  margin-top: 12px;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   align-items: start;
@@ -613,299 +828,44 @@ watch(showLogoutConfirm, (visible) => {
   overflow-wrap: anywhere;
 }
 
-.cp-servers__actions {
-  display: flex;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-/* 动作按钮：统一胶囊（primary=highlight / danger=状态 token） */
-.cp-servers__btn {
-  @include cp-pill-button;
-}
-
-.cp-servers__btn.primary {
-  @include cp-pill-button(primary);
-}
-
-.cp-servers__btn.danger {
-  @include cp-pill-button(danger);
-}
-
-/* 列表面板头部：微标签 + 计数（工作台内不画分隔线） */
-.cp-servers__listHead {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 4px 2px 0;
-}
-
-.cp-servers__listTitle {
-  @include cp-section-label;
-}
-
-.cp-servers__listMeta {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.cp-servers__muted {
-  font-size: 12px;
-  color: var(--cp-text-muted);
-}
-
-.cp-servers__mono {
-  font-family: var(--cp-font-mono);
-  font-size: 12px;
-  color: var(--cp-text);
-  font-variant-numeric: tabular-nums;
-}
-
-/* 分组容器：一张内容卡承载所有 rack 行，行间不画分隔线 */
-.cp-servers__list {
-  @include cp-card;
-
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-/* rack 行：紧凑行（无独立圆角/阴影），hover 只变底色 */
-.cp-rackRow {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 12px;
-  padding: 8px 10px;
-  transition: background-color var(--cp-fast) var(--cp-ease);
-}
-
-.cp-rackRow:hover {
-  background: var(--cp-hover-bg);
-}
-
-/* 当前激活 rack：highlight 底 + 左侧细条 */
-.cp-rackRow[data-active="true"] {
-  background: var(--cp-highlight-bg);
-  box-shadow: inset 2px 0 0 var(--cp-highlight);
-}
-
-/* 选择当前 rack：胶囊操作（LED + 文案） */
-.cp-rackRow__select {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 30px;
-  padding: 0 12px;
-  border: 1px solid var(--cp-border);
-  border-radius: 999px;
-  background: var(--cp-panel-muted);
-  color: var(--cp-text);
-  font-size: 11.5px;
-  line-height: 1.4;
-  cursor: pointer;
-  transition:
-    background-color var(--cp-fast) var(--cp-ease),
-    border-color var(--cp-fast) var(--cp-ease);
-}
-
-.cp-rackRow__select:hover {
-  background: var(--cp-hover-bg);
-  border-color: var(--cp-highlight-border);
-}
-
-.cp-rackRow__led {
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
-  background: var(--cp-accent);
-  box-shadow: 0 0 0 3px var(--cp-accent-soft);
-}
-
-.cp-rackRow__selectText {
-  font-family: var(--cp-font-display);
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-/* 行主体 */
-.cp-rackRow__body {
-  min-width: 0;
-}
-
-.cp-rackRow__top {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.cp-rackRow__name {
-  font-family: var(--cp-font-display);
-  font-weight: 700;
-  font-size: 14px;
-  letter-spacing: 0.04em;
-  color: var(--cp-text);
-}
-
-.cp-rackRow__tags {
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-/* 置顶标记：warn 状态 token */
-.cp-rackRow__pill {
-  @include cp-section-label;
-
-  padding: 3px 9px;
-  border: 1px solid var(--cp-warn-border);
-  border-radius: 999px;
-  background: var(--cp-warn-bg);
-  color: var(--cp-warn);
-}
-
-.cp-rackRow__meta {
-  margin-top: 10px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px 14px;
-}
-
-.cp-rackRow__kv {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 8px;
-}
-
-.cp-rackRow__kv.wide {
-  flex: 1 1 100%;
-  min-width: 0;
-}
-
-.cp-rackRow__k {
-  @include cp-section-label;
-
-  font-size: 10.5px;
-}
-
-.cp-rackRow__v {
-  font-family: var(--cp-font-mono);
-  font-size: 12px;
-  color: var(--cp-text);
-  overflow-wrap: anywhere;
-}
-
-/* 行内编辑态 */
-.cp-rackRow__edit {
-  margin-top: 12px;
-}
-
-.cp-rackRow__editGrid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.cp-rackRow__field {
-  min-width: 0;
-}
-
-.cp-rackRow__field.wide {
-  grid-column: 1 / -1;
-}
-
-.cp-rackRow__label {
-  margin-bottom: 6px;
-  font-size: 12px;
-  color: var(--cp-text-muted);
-}
-
-.cp-rackRow__editActions {
-  margin-top: 12px;
-  display: flex;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.cp-rackRow__btn {
-  @include cp-pill-button;
-}
-
-.cp-rackRow__btn.primary {
-  @include cp-pill-button(primary);
-}
-
-/* 操作区：横向排列的胶囊/图标按钮 */
-.cp-rackRow__ops {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.cp-rackRow__op {
-  @include cp-pill-button;
-
-  min-height: 28px;
-  padding: 0 10px;
-  font-size: 11.5px;
-}
-
-.cp-rackRow__op.danger {
-  @include cp-pill-button(danger);
-
-  min-height: 28px;
-  padding: 0 10px;
-  font-size: 11.5px;
-}
-
-/* 响应式：窄窗口新增栅格与 rack 行改纵向 */
-@media (max-width: 1100px) {
-  .cp-servers__createGrid {
-    grid-template-columns: minmax(0, 1fr);
-    align-items: stretch;
+/* 响应式：中等宽度收窄左栏 */
+@media (max-width: 1180px) {
+  .cp-servers__layout {
+    grid-template-columns: 240px minmax(0, 1fr);
   }
 }
 
+/* 响应式：窄窗口两栏改上下堆叠，整页滚动 */
 @media (max-width: 900px) {
   .cp-servers {
     overflow: auto;
   }
 
-  .cp-servers__listWrap {
+  .cp-servers__layout {
+    /* 堆叠时不再压缩到剩余高度：两行各自按内容排布，滚动交给整页 */
     flex: 0 0 auto;
-    min-height: 320px;
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: auto;
+    align-content: start;
+  }
+
+  /* 堆叠时目录不再被压扁：保证列表有可用高度，多余条目在目录内滚动 */
+  .cp-servers__rail {
+    min-height: 240px;
+  }
+
+  /* 堆叠时详情面板不再内部滚动，改为随整页滚动 */
+  .cp-servers__detail {
+    overflow: visible;
   }
 
   .cp-servers__field.wide {
     grid-column: auto;
   }
-
-  .cp-rackRow {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .cp-rackRow__ops {
-    justify-content: flex-start;
-  }
 }
 
 /* 响应式：≤640px 只压缩内容内边距，页面留白保持 8px */
 @media (max-width: 640px) {
-  .cp-servers__create,
   .cp-servers__maintenance {
     padding: 10px;
   }

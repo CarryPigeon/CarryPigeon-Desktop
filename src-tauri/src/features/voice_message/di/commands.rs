@@ -84,13 +84,15 @@ pub async fn stop_voice_recording(
 /// 说明：
 /// - 语音录制 WAV：`%TEMP%/carrypigeon-voice`；
 /// - 托管下载文件：`<app_data_dir>/temp_files`；
-/// - 截图产物 PNG：`<app_data_dir>/screenshots`。
+/// - 截图产物 PNG：`<app_data_dir>/screenshots`；
+/// - 自定义表情图片：`<app_data_dir>/custom-emoji`（前端据此生成 blob URL 渲染缩略图并上传）。
 /// 白名单外一律拒绝，防止渲染层被攻破后借该命令回读任意用户文件。
 fn allowed_read_roots() -> Vec<std::path::PathBuf> {
     let mut roots = vec![std::env::temp_dir().join("carrypigeon-voice")];
     if let Ok(app_dir) = crate::shared::app_data_dir::get_app_data_dir() {
         roots.push(app_dir.join("temp_files"));
         roots.push(app_dir.join("screenshots"));
+        roots.push(app_dir.join("custom-emoji"));
     }
     roots
 }
@@ -112,7 +114,7 @@ fn ensure_path_allowed(path: &str) -> CommandResult<std::path::PathBuf> {
 
 /// 读取文件内容并以 Base64 字符串返回（供前端下载/上传）。
 ///
-/// 安全约束：仅允许读取白名单目录（语音录制 / temp_files / screenshots）内的文件。
+/// 安全约束：仅允许读取白名单目录（语音录制 / temp_files / screenshots / custom-emoji）内的文件。
 #[tauri::command]
 pub async fn read_file_base64(path: String) -> CommandResult<String> {
     let path = ensure_path_allowed(&path)?;
@@ -139,7 +141,7 @@ pub struct FileBase64ChunkResponse {
 ///
 /// 用于避免大文件一次性读入前端内存；前端可循环调用拼接为 Blob。
 ///
-/// 安全约束：仅允许读取白名单目录（语音录制 / temp_files / screenshots）内的文件。
+/// 安全约束：仅允许读取白名单目录（语音录制 / temp_files / screenshots / custom-emoji）内的文件。
 #[tauri::command]
 pub async fn read_file_base64_chunk(
     path: String,

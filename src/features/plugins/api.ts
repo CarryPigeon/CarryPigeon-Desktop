@@ -19,6 +19,9 @@ import {
   refreshDomainCatalog as refreshDomainCatalogInternal,
 } from "./internal/workspaceAccess";
 import {
+  resolvePluginDisplayNames as resolvePluginDisplayNamesInternal,
+} from "./internal/pluginDisplayNameAccess";
+import {
   attachPluginHostBridge as attachPluginHostBridgeInternal,
   detachPluginHostBridge as detachPluginHostBridgeInternal,
   ensurePluginRuntimeLoaded as ensurePluginRuntimeLoadedInternal,
@@ -70,6 +73,9 @@ export function createPluginsCapabilities(): PluginsCapabilities {
         listPluginSettingsItems() {
           return listPluginSettingsItemsInternal(serverSocket);
         },
+        resolvePluginDisplayNames(pluginIds, options) {
+          return resolvePluginDisplayNamesInternal(serverSocket, pluginIds, options);
+        },
         attachHostBridge(bridge) {
           attachPluginHostBridgeInternal(serverSocket, bridge);
         },
@@ -105,6 +111,30 @@ export function getPluginsCapabilities(): PluginsCapabilities {
  */
 export { default as PluginOverlayHost } from "./presentation/components/PluginOverlayHost.vue";
 export { default as PluginToolbarSlot } from "./presentation/components/PluginToolbarSlot.vue";
+
+/**
+ * 宿主 UI 扩展点注册中心（工具栏动作 + 浮层绑定）。
+ *
+ * 说明：这些符号原本位于 chat feature 内部，plugins 反向 import 会违反 feature 边界；
+ * 现下沉到 plugins 自己持有，宿主页面经本公共 API 反向绑定。
+ */
+export {
+  bindOverlayMount,
+  toolbarActions,
+  unregisterToolbarActionsByPlugin,
+} from "./presentation/hostBridge/pluginUiHost";
+
+/**
+ * 宿主能力 provider 注册槽位。
+ *
+ * 说明：部分宿主能力是宿主全局的（如读取当前活动聊天频道的消息），由宿主 feature
+ * 在应用级装配点注册，插件运行时按需读取——避免 plugins 反向 import 其它 feature。
+ */
+export {
+  getPluginHostProviders,
+  registerPluginHostProviders,
+  type PluginHostProviders,
+} from "./runtime/hostProviders";
 
 // 跨 feature 类型约束（如插件工具栏实时频道上下文）经公共 API 透出。
 export type { PluginChatContext } from "./api-types";

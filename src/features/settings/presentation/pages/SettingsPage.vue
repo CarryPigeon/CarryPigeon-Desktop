@@ -38,6 +38,7 @@ import {
   SETTINGS_PLUGINS_SECTION_ID,
   SETTINGS_SECTIONS,
   findSettingsAnchor,
+  settingsPluginGroupAnchor,
   settingsPluginItemAnchor,
   settingsSectionAnchorId,
   type SettingsSectionId,
@@ -88,7 +89,9 @@ const {
 const {
   items: pluginSettingsItems,
   groups: pluginPanelGroups,
+  displayNames: pluginDisplayNames,
   ensureLoaded: ensurePluginSettingsLoaded,
+  refreshDisplayNames: refreshPluginDisplayNames,
 } = usePluginSettings();
 
 // 应用信息（「关于」分区数据源）；在 navSections 之前声明：该 Tab 需按数据就绪出现。
@@ -123,6 +126,13 @@ const sectionNav = computed(() =>
 );
 
 const activeSectionId = ref<SettingsSectionId>("general");
+// 插件二级目录的当前定位插件（空串表示尚未定位到具体插件）。
+const activePluginId = ref("");
+// 二级目录的「当前项」：仅在插件分区处于激活态时标出——
+// 否则切到其它分区后，插件面板并未显示却仍挂着高亮，会误导用户。
+const activePluginSubnavId = computed(() =>
+  activeSectionId.value === SETTINGS_PLUGINS_SECTION_ID ? activePluginId.value : "",
+);
 const settingsSectionsRef = ref<HTMLElement | null>(null);
 
 /**
@@ -148,6 +158,7 @@ const searchEntries = computed(() =>
   buildSettingsSearchEntries({
     catalog: SETTINGS_CATALOG,
     pluginItems: pluginSettingsItems.value,
+    pluginDisplayNames: pluginDisplayNames.value,
     sections: SETTINGS_SECTIONS,
     translate: (key) => t(key),
   }),
@@ -182,12 +193,57 @@ function flashSettingItem(el: HTMLElement): void {
 async function jumpToResult(entry: SettingsSearchEntry, index = -1): Promise<void> {
   if (index >= 0) activeResultIndex.value = index;
   await setActiveSection(entry.sectionId);
+  // 插件项/插件分组：同步左栏二级目录的当前定位插件。
+  if (entry.pluginId) activePluginId.value = entry.pluginId;
   const target =
     findSettingsAnchor(entry.anchor) ??
     document.getElementById(settingsSectionAnchorId(entry.sectionId));
   if (!target) return;
   target.scrollIntoView({ behavior: "smooth", block: "center" });
   flashSettingItem(target);
+}
+
+/**
+ * 跳转到某个插件分组（左栏二级目录 → 右栏插件分组卡）：
+ * 先切到「插件设置」分区，再滚动到该插件分组并高亮。
+ *
+ * @param pluginId - 目标插件 id。
+ */
+async function jumpToPluginGroup(pluginId: string): Promise<void> {
+  const id = String(pluginId ?? "").trim();
+  if (!id) return;
+  await setActiveSection(SETTINGS_PLUGINS_SECTION_ID);
+  activePluginId.value = id;
+  const target = findSettingsAnchor(settingsPluginGroupAnchor(id));
+  if (!target) return;
+  target.scrollIntoView({ behavior: "smooth", block: "start" });
+  flashSettingItem(target);
+}
+
+// 插件二级目录的展开状态（默认展开，便于发现插件入口）。
+const pluginSubnavExpanded = ref(true);
+
+/**
+ * 折叠 / 展开插件二级目录（左栏「插件设置」下的插件条目）。
+ */
+function togglePluginSubnav(): void {
+  pluginSubnavExpanded.value = !pluginSubnavExpanded.value;
+}
+
+/**
+ * 组装搜索结果的元信息（分区名 + 插件来源）。
+ *
+ * 说明：在脚本里拼装而非模板内联，避免 Vue 模板折叠空白导致分隔符粘连。
+ *
+ * @param entry - 目标条目。
+ * @returns 元信息文案。
+ */
+function searchResultMeta(entry: SettingsSearchEntry): string {
+  const parts: string[] = [entry.sectionLabel];
+  if (entry.kind === "plugin-group") parts.push(t("settings_plugin_group_kind"));
+  else if (entry.pluginLabel) parts.push(entry.pluginLabel);
+  if (entry.sourceLabel) parts.push(entry.sourceLabel);
+  return parts.filter(Boolean).join(" · ");
 }
 
 /** 键盘移动搜索结果高亮（循环）。 */
@@ -221,6 +277,18 @@ watch(
     void setActiveSection(navSections.value[0]?.id ?? "general");
   },
 );
+
+// 插件集变化（插件启停）或界面语言切换时，重新解析插件显示名（二级目录标题）。
+watch(
+  () => pluginSettingsItems.value.map((item) => item.pluginId).join(","),
+  () => {
+    void refreshPluginDisplayNames();
+  },
+);
+
+watch(language, () => {
+  void refreshPluginDisplayNames();
+});
 
 onMounted(() => {
   ensurePluginSettingsLoaded();
@@ -436,10 +504,7 @@ async function handleResetDefaults(): Promise<void> {
                 @click="jumpToResult(entry, index)"
               >
                 <span class="cp-settings__resultTitle">{{ entry.title }}</span>
-                <span class="cp-settings__resultMeta">
-                  {{ entry.sectionLabel }}
-                  <template v-if="entry.sourceLabel">· {{ entry.sourceLabel }}</template>
-                </span>
+                <span class="cp-settings__resultMeta">{{ searchResultMeta(entry) }}</span>
               </button>
             </div>
 
@@ -450,23 +515,66 @@ async function handleResetDefaults(): Promise<void> {
               aria-orientation="vertical"
               :aria-label="t('settings_sections')"
             >
-              <button
-                v-for="section in sectionNav"
-                :key="section.id"
-                :id="`settings-nav-${section.id}`"
-                class="cp-settings__navBtn"
-                role="tab"
-                :aria-selected="activeSectionId === section.id"
-                :aria-controls="settingsSectionAnchorId(section.id)"
-                :data-active="activeSectionId === section.id"
-                :data-testid="`settings-nav-${section.id}`"
-                :title="section.subtitle"
-                type="button"
-                @click="setActiveSection(section.id)"
-              >
-                <AppIcon class="cp-settings__navIcon" :name="section.icon" :size="16" />
-                <span class="cp-settings__navLabel">{{ section.label }}</span>
-              </button>
+              <template v-for="section in sectionNav" :key="section.id">
+                <!-- 导航行容器：导航项 + （插件设置分区的）二级目录折叠开关 -->
+                <div class="cp-settings__navItem">
+                  <button
+                    :id="`settings-nav-${section.id}`"
+                    class="cp-settings__navBtn"
+                    role="tab"
+                    :aria-selected="activeSectionId === section.id"
+                    :aria-controls="settingsSectionAnchorId(section.id)"
+                    :data-active="activeSectionId === section.id"
+                    :data-testid="`settings-nav-${section.id}`"
+                    :title="section.subtitle"
+                    type="button"
+                    @click="setActiveSection(section.id)"
+                  >
+                    <AppIcon class="cp-settings__navIcon" :name="section.icon" :size="16" />
+                    <span class="cp-settings__navLabel">{{ section.label }}</span>
+                  </button>
+
+                  <button
+                    v-if="section.id === SETTINGS_PLUGINS_SECTION_ID"
+                    class="cp-settings__navToggle"
+                    type="button"
+                    :aria-expanded="pluginSubnavExpanded"
+                    aria-controls="settings-plugin-subnav-plugins"
+                    :aria-label="pluginSubnavExpanded ? t('settings_plugin_subnav_collapse') : t('settings_plugin_subnav_expand')"
+                    :title="pluginSubnavExpanded ? t('settings_plugin_subnav_collapse') : t('settings_plugin_subnav_expand')"
+                    :data-testid="`settings-nav-toggle-${section.id}`"
+                    @click="togglePluginSubnav"
+                  >
+                    <AppIcon :name="pluginSubnavExpanded ? 'chevron-down' : 'chevron-right'" :size="14" />
+                  </button>
+                </div>
+
+                <!-- 二级目录：插件设置下的插件条目（目录式跳转，定位到右栏对应插件分组） -->
+                <div
+                  v-if="section.id === SETTINGS_PLUGINS_SECTION_ID"
+                  id="settings-plugin-subnav-plugins"
+                  v-show="pluginSubnavExpanded"
+                  class="cp-settings__subNav"
+                  role="group"
+                  :aria-label="t('settings_plugin_subnav_label')"
+                  data-testid="settings-plugin-subnav"
+                >
+                  <button
+                    v-for="group in pluginPanelGroups"
+                    :key="group.pluginId"
+                    class="cp-settings__subNavBtn"
+                    type="button"
+                    :data-active="activePluginSubnavId === group.pluginId"
+                    :aria-current="activePluginSubnavId === group.pluginId ? 'true' : undefined"
+                    :data-testid="`settings-nav-plugin-${group.pluginId}`"
+                    :title="group.pluginId"
+                    @click="jumpToPluginGroup(group.pluginId)"
+                  >
+                    <span class="cp-settings__subNavLabel">{{ group.displayName }}</span>
+                    <span class="cp-settings__subNavMeta">{{ group.pluginId }}</span>
+                  </button>
+                </div>
+              </template>
             </nav>
           </div>
         </aside>
@@ -885,9 +993,15 @@ async function handleResetDefaults(): Promise<void> {
               <PanelGroup
                 v-for="group in pluginPanelGroups"
                 :key="group.pluginId"
-                :title="t('settings_plugin_source', { id: group.pluginId })"
+                :title="group.displayName"
+                :description="t('settings_plugin_source', { id: group.pluginId })"
                 :uppercase="false"
+                :data-settings-item="settingsPluginGroupAnchor(group.pluginId)"
+                :data-testid="`settings-plugin-group-${group.pluginId}`"
               >
+                <template #headAction>
+                  <MonoTag :value="group.pluginId" />
+                </template>
                 <PanelRow
                   v-for="item in group.items"
                   :key="item.id"
@@ -1196,11 +1310,48 @@ async function handleResetDefaults(): Promise<void> {
   padding: 4px 6px;
 }
 
+/* 选择器：`.cp-settings__navItem`｜用途：导航行容器（导航项 + 可选的二级目录折叠开关） */
+.cp-settings__navItem {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
 /* 导航行：工作台行列表规格（30px 高、4/6 行距、选中 highlight + inset 竖条） */
 .cp-settings__navBtn {
   @include cp-nav-row;
 
   gap: 10px;
+}
+
+/* 导航行在容器内自适应宽度，给右侧折叠开关留位 */
+.cp-settings__navItem .cp-settings__navBtn {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* 选择器：`.cp-settings__navToggle`｜用途：二级目录折叠开关（仅插件设置分区有） */
+.cp-settings__navToggle {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--cp-radius-sm);
+  background: transparent;
+  color: var(--cp-text-muted);
+  cursor: pointer;
+  transition:
+    color var(--cp-fast) var(--cp-ease),
+    background-color var(--cp-fast) var(--cp-ease);
+}
+
+.cp-settings__navToggle:hover {
+  color: var(--cp-text);
+  background: var(--cp-hover-bg);
 }
 
 .cp-settings__navIcon {
@@ -1217,6 +1368,62 @@ async function handleResetDefaults(): Promise<void> {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* 选择器：`.cp-settings__subNav`｜用途：插件设置的二级目录（按插件分组的目录条目） */
+.cp-settings__subNav {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 2px 0 4px 14px;
+  padding-left: 8px;
+  border-left: 1px solid var(--cp-border-light);
+}
+
+/* 选择器：`.cp-settings__subNavBtn`｜用途：二级目录条目（插件显示名 + 插件 id） */
+.cp-settings__subNavBtn {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-height: 26px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--cp-radius-sm);
+  background: transparent;
+  color: var(--cp-text-muted);
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--cp-fast) var(--cp-ease),
+    border-color var(--cp-fast) var(--cp-ease),
+    color var(--cp-fast) var(--cp-ease);
+}
+
+.cp-settings__subNavBtn:hover {
+  background: var(--cp-hover-bg);
+  color: var(--cp-text);
+}
+
+.cp-settings__subNavBtn[data-active="true"] {
+  background: var(--cp-highlight-bg);
+  border-color: var(--cp-highlight-border);
+  color: var(--cp-text);
+}
+
+.cp-settings__subNavLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cp-settings__subNavMeta {
+  flex: 0 0 auto;
+  font-family: var(--cp-font-mono);
+  font-size: 10px;
+  color: var(--cp-text-muted);
 }
 
 /* 选择器：`.cp-settings__sections`｜用途：右侧内容区域（一次只显示一个分区，超高时容器内滚动） */
@@ -1448,6 +1655,23 @@ async function handleResetDefaults(): Promise<void> {
     flex-direction: row;
     flex-wrap: wrap;
     overflow: visible;
+  }
+
+  /* 窄窗口：左栏转为横向换行；插件二级目录改为横向 chip 行（折叠开关仍然有效，不做失效控件） */
+  .cp-settings__subNav {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: 2px 0 4px;
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .cp-settings__subNavBtn {
+    min-height: 24px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    border-color: var(--cp-border-light);
   }
 
   .cp-settings__navBtn {

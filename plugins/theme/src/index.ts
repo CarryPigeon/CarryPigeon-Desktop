@@ -6,6 +6,8 @@
  *   `data-theme`（`system` 时跟随系统配色，并监听系统配色变化实时同步）；
  * - 首次激活时把旧版插件私有偏好（`theme.preference`）一次性迁移到宿主 key；
  * - 注册工具栏动作（contrast 图标，order 60），直接选择「浅色 / 深色 / 跟随系统」并写回宿主 key；
+ * - 注册设置项「外观主题」到宿主设置页「插件设置」分区（注册即显示：注册后详情页才出现
+ *   「打开设置」入口）；设置项控件与工具栏入口写同一份宿主 key；
  * - 强调色（`data-accent`）由宿主设置页独占，本插件**永不**读写；
  * - 偏好缺失/无法识别时保持当前 DOM 主题不变，避免用插件的默认值覆盖宿主主题；
  * - dispose 时仅摘除工具栏入口与系统配色监听，不回滚主题（主题归宿主所有）。
@@ -21,16 +23,21 @@ import type { ToolbarAction } from "@/features/plugins/api-types";
 import type { Context } from "@/features/plugins/sdk";
 import { themeManifest } from "./manifest";
 import {
-  HOST_THEME_STORAGE_KEY,
   LEGACY_THEME_STORAGE_KEY,
   parseThemePreference,
-  resolveThemeName,
-  toThemeAttributes,
-  type AppThemeName,
   type ThemePreference,
 } from "./domain/themes";
+import {
+  applyThemePreference,
+  readAppliedTheme,
+  readHostPreference,
+  setLanguageReader,
+  systemDarkMedia,
+  writeHostPreference,
+} from "./host/themePreference";
 import { createLogger } from "./shared/logger";
 import ThemePicker from "./components/ThemePicker.vue";
+import ThemeSettingsControl from "./components/ThemeSettingsControl.vue";
 import { translate } from "./i18n";
 import "./styles/theme.css";
 
@@ -51,55 +58,6 @@ function makeIcon(name: string): Component {
 // palette 会让人误读为「配色」，而强调色归宿主设置页独占，故不再使用。
 const ThemeIcon = makeIcon("contrast");
 
-/** 系统配色媒体查询；环境不支持时返回 `null`。 */
-function systemDarkMedia(): MediaQueryList | null {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return null;
-  return window.matchMedia("(prefers-color-scheme: dark)");
-}
-
-/** 系统当前是否为暗色配色。 */
-function isSystemDark(): boolean {
-  return systemDarkMedia()?.matches === true;
-}
-
-/**
- * 将实际主题写入 `documentElement`（以及 body，若存在）的 `data-theme`。
- *
- * @param theme - 实际主题。
- */
-function applyThemeName(theme: AppThemeName): void {
-  const attrs = toThemeAttributes(theme);
-  document.documentElement.dataset.theme = attrs["data-theme"];
-  if (document.body) document.body.dataset.theme = attrs["data-theme"];
-}
-
-/** 读取 DOM 上当前生效的主题（用于没有任何存储偏好时推导切换起点）。 */
-function readAppliedTheme(): AppThemeName {
-  const fromRoot = document.documentElement.dataset.theme;
-  if (fromRoot === "dark") return "dark";
-  if (fromRoot === "light") return "light";
-  return document.body?.dataset.theme === "dark" ? "dark" : "light";
-}
-
-/** 读取宿主主题偏好；缺失/非法/不可用时返回 `null`。 */
-function readHostPreference(): ThemePreference | null {
-  try {
-    return parseThemePreference(localStorage.getItem(HOST_THEME_STORAGE_KEY));
-  } catch (error) {
-    logger.warn("theme_host_preference_read_failed", { error: String(error) });
-    return null;
-  }
-}
-
-/** 把偏好写回宿主 key（失败仅告警，不影响已应用的视觉）。 */
-function writeHostPreference(preference: ThemePreference): void {
-  try {
-    localStorage.setItem(HOST_THEME_STORAGE_KEY, preference);
-  } catch (error) {
-    logger.warn("theme_host_preference_write_failed", { error: String(error) });
-  }
-}
-
 export function apply(ctx: Context): void {
   let current: ThemePreference | null = null;
   let disposed = false;
@@ -109,7 +67,7 @@ export function apply(ctx: Context): void {
   /** 按当前偏好（含系统配色解析）应用到 DOM。 */
   function applyCurrent(): void {
     if (!current) return;
-    applyThemeName(resolveThemeName(current, isSystemDark()));
+    applyThemePreference(current);
   }
 
   /** 仅在偏好为 `system` 时监听系统配色变化，其它情况摘除监听。 */
@@ -119,7 +77,7 @@ export function apply(ctx: Context): void {
     if (current !== "system" || !media) return;
     const onChange = (): void => {
       if ((readHostPreference() ?? current) === "system") {
-        applyThemeName(resolveThemeName("system", media.matches));
+        applyThemePreference("system");
       }
     };
     media.addEventListener("change", onChange);
@@ -166,6 +124,8 @@ export function apply(ctx: Context): void {
   }
 
   const readLanguage = () => ctx.server?.lang;
+  // 设置项控件由宿主无 props 渲染：语言读取器经共享模块注入，随宿主语言切换实时生效。
+  setLanguageReader(readLanguage);
   const overlay = ctx.ui?.mountOverlay(ThemePicker, {
     props: {
       readLanguage,
@@ -192,4 +152,19 @@ export function apply(ctx: Context): void {
   };
 
   ctx.ui?.registerToolbarAction(action);
+
+  // 设置项：外观主题（注册即显示——注册后宿主设置页「插件设置」分区出现该条目，
+  // 插件详情页也才会出现「打开设置」入口）。兼容旧宿主（无该能力）：运行时先做 typeof 守卫。
+  if (typeof ctx.ui?.registerSettingsItem === "function") {
+    ctx.ui.registerSettingsItem({
+      id: "appearance",
+      title: () => translate(readLanguage(), "appearance"),
+      description: () => translate(readLanguage(), "appearanceDesc"),
+      keywords: ["theme", "appearance", "dark", "light", "system", "主题", "外观", "深色", "浅色", "跟随系统"],
+      order: 5,
+      component: ThemeSettingsControl,
+    });
+  } else {
+    logger.warn("theme_settings_item_unsupported");
+  }
 }

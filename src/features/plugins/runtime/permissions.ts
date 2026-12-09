@@ -27,6 +27,7 @@ export const CAPABILITY_SERVICE_NAMES = [
   "messages",
   "ui",
   "ipc",
+  "messageTypes",
 ] as const;
 
 export type CapabilityServiceName = (typeof CAPABILITY_SERVICE_NAMES)[number];
@@ -36,6 +37,7 @@ export type CapabilityServiceName = (typeof CAPABILITY_SERVICE_NAMES)[number];
  *
  * - 未列出的服务为基础能力（始终注入，无需权限）；
  * - `messages` 覆盖读与发两类，分别由 `messages:read` / `messages:send` 授权；
+ * - `messageTypes` 与 `ui` 同属宿主 UI 扩展点，复用 `ui` 权限（声明即意图，不额外拆分权限）；
  * - `network` 服务本身由 `network` 授权；跨源访问另需 manifest 声明
  *   `network:external`（由 Rust 侧在 fetch 时强制，不在此映射）。
  */
@@ -45,6 +47,7 @@ export const PERMISSIONS_BY_SERVICE: Record<string, readonly string[]> = {
   messages: ["messages:read", "messages:send"],
   ui: ["ui"],
   ipc: ["invoke", "events"],
+  messageTypes: ["ui"],
 };
 
 /** 归一化权限列表（去重、trim、去空）。 */

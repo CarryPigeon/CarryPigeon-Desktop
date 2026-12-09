@@ -58,6 +58,7 @@
 - 一次只显示当前分区的面板（`v-show`）；非当前面板隐藏但**保持挂载**，插件设置项控件与 `AiProviderSettings` 不会在切换时重新挂载或重新打 IPC；
 - 点击导航项调用 `setActiveSection()`：切换面板后把容器 `scrollTop` 复位到顶部；不再对整页做 `scrollIntoView`，原先基于 `IntersectionObserver` 的滚动高亮已移除；
 - 「插件设置」（当前 server 无插件设置项时）与「关于」（应用信息未就绪时）导航项不出现，保证每个导航项都有已渲染面板；分区集合变化后若当前 Tab 已不存在，自动回退到第一个分区（`general`）。
+- 「插件设置」导航项下方带**二级目录**（按插件分组，见 3.2）：条目为目录式跳转，点击后切到插件分区并滚动、高亮对应插件分组卡；右栏仍平铺展示全部插件分组，二级目录不做过滤。
 
 ### 3.1 布局与展示组件
 
@@ -70,6 +71,18 @@
 
 右栏内容列 `max-width: 880px` 居中；断点：≤1180px 收窄内边距、≤900px 左右布局改为纵向（导航横向换行）、≤640px 设置行上下堆叠。颜色一律使用 `--cp-*` token（选中态用 highlight、开关开启用 accent）。「检查更新」初始为 `idle`（按钮可用），仅检查期间进入 `checking` 并禁用。
 
+### 3.2 插件二级目录
+
+左栏「插件设置」导航项下嵌套**按插件区分的二级目录**（`docs/design/client/SETTINGS-PLUGIN-SUBDIR-SEARCH.md`）：
+
+- 条目标题是插件**显示名**（如「AI 摘要」「主题切换」），缺失时回退 `pluginId`；显示名由 plugins feature 的 `resolvePluginDisplayNames()` 解析（catalog → 自带插件 manifest → 回退 id），解析失败只告警；
+- 二级目录是**目录式跳转**：点击 → 切到「插件设置」分区 → 滚动到该插件分组卡 → 一次性高亮（`cp-settings__flash`）；条目用 `aria-current` 表达当前定位项（不用嵌套 tablist，避免与「一个 Tab 对应一个面板」的语义冲突）；
+- 「当前项」标记只在「插件设置」分区处于激活态时显示——切到其它分区后插件面板并未显示，不再保留高亮（避免误导）。
+- 二级目录**可折叠**：「插件设置」导航项右侧有折叠开关（chevron），`aria-expanded` 表达展开态；默认展开，折叠后目录整体隐藏（`v-show`），开关本身始终可见。折叠状态与分区切换相互独立。
+- 右栏插件分组卡带 `data-settings-item="plugin-group:<pluginId>"` 锚点，组标题为显示名，`#headAction` 槽用 `MonoTag` 标注插件 id；
+- ≤900px 断点（左栏转横向换行）二级目录改为**横向 chip 行**（不再隐藏），折叠开关继续有效——避免出现「开关可见但点了没反应」的失效控件；
+- 插件停用/卸载或切换 server 后，二级目录随响应式投影实时消失。
+
 ### 4. 设置搜索
 
 设置页左栏搜索框（`SettingsPage.vue` + 纯逻辑 `presentation/settingsSearch.ts`）基于单一真源 `presentation/settingsCatalog.ts`：
@@ -80,6 +93,8 @@
   `SettingsPage.search.test.ts` 会断言索引中的锚点全部存在于 DOM（防止漂移）；
 - 匹配规则：标题 + 说明 + 关键词 + 分区名/副标题 + 锚点 +（插件项的）插件 id，空格分词取 AND，大小写不敏感子串匹配；
 - 有查询时结果列表替换左栏导航，点击/回车先把右栏切到目标分区 Tab（见上），再在面板内滚动到目标并短暂高亮（`cp-settings__flash`），Esc 或清空按钮恢复导航。
+- 插件设置项额外生成**插件分组条目**（锚点 `plugin-group:<pluginId>`，标题为插件显示名）：搜插件显示名或插件 id 都能命中该分组，命中设置项时同步左栏二级目录的当前定位插件（清空搜索后可见高亮）；
+- 插件设置项的匹配文本包含插件**显示名**（此前只有插件 id），因此搜显示名也能命中其下具体设置项。
 
 ### 5. 插件设置项（「插件设置」分区）
 
@@ -88,7 +103,8 @@
 - `presentation/composables/usePluginSettings.ts` 读取**当前 server**（`normalizeServerKey(currentServerSocket)`）的插件设置项：
   - `items()` / `groups()` 来自 `getPluginsCapabilities().forServer(socket).listPluginSettingsItems()`（响应式投影，插件启停自动更新）；
   - `ensureLoaded()` 在设置页挂载时触发一次当前 server 的插件运行时加载（幂等、失败只告警）；无当前 server 时不展示插件分区；
-- 设置页把插件项渲染进「插件设置」分区（按插件分组、单项独立 `ErrorBoundary`、宿主提供卡片外壳），并把同一份数据并入搜索索引。
+- 设置页把插件项渲染进「插件设置」分区（按插件分组、单项独立 `ErrorBoundary`、宿主提供卡片外壳），并把同一份数据并入搜索索引；
+- `PluginSettingsGroup.displayName` 为插件显示名（由 `usePluginSettings().refreshDisplayNames()` 解析，失败回退 `pluginId`），驱动左栏二级目录标题与右栏分组卡标题。
 
 ## 目录语义
 

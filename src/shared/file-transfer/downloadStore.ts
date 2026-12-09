@@ -23,6 +23,10 @@ export interface DownloadTask {
   downloaded: number;
   total: number;
   error?: string;
+  /** 完成后可用于「打开文件 / 打开文件夹」的文件 id（与 task id 一致）。 */
+  fileId?: string;
+  /** 完成后落盘的绝对路径（用于展示与定位）。 */
+  filePath?: string;
 }
 
 const downloadTasks = reactive<Map<string, DownloadTask>>(new Map());
@@ -59,8 +63,22 @@ export function destroyProgressListener(): void {
   progressUnlisten = null;
 }
 
-export async function downloadFile(url: string, token: string, serverSocket: string): Promise<string> {
-  return startDownload(url, token, serverSocket);
+/**
+ * 触发下载。
+ *
+ * @param url - 下载地址（需与服务端同源）。
+ * @param token - Bearer access token。
+ * @param serverSocket - 服务端 socket。
+ * @param displayName - 展示用文件名（缺省时从 URL 推导）。
+ * @returns 任务 id。
+ */
+export async function downloadFile(
+  url: string,
+  token: string,
+  serverSocket: string,
+  displayName?: string,
+): Promise<string> {
+  return startDownload(url, token, serverSocket, { displayName });
 }
 
 /**
@@ -76,16 +94,21 @@ export async function resumeDownload(taskId: string, url: string, token: string,
     task.status = "downloading";
     task.error = undefined;
   }
-  return startDownload(url, token, serverSocket, taskId);
+  return startDownload(url, token, serverSocket, { reuseTaskId: taskId });
 }
 
-async function startDownload(url: string, token: string, serverSocket: string, reuseTaskId?: string): Promise<string> {
-  const taskId = reuseTaskId ?? generateTaskId();
+async function startDownload(
+  url: string,
+  token: string,
+  serverSocket: string,
+  options: { reuseTaskId?: string; displayName?: string } = {},
+): Promise<string> {
+  const taskId = options.reuseTaskId ?? generateTaskId();
   let task = downloadTasks.get(taskId);
   if (!task) {
     task = {
       id: taskId,
-      filename: formatFilename(url),
+      filename: options.displayName || formatFilename(url),
       status: "pending",
       progress: 0,
       downloaded: 0,
@@ -95,6 +118,7 @@ async function startDownload(url: string, token: string, serverSocket: string, r
   } else {
     task.status = "pending";
     task.error = undefined;
+    if (options.displayName) task.filename = options.displayName;
   }
   currentTaskId.value = taskId;
 
@@ -111,6 +135,8 @@ async function startDownload(url: string, token: string, serverSocket: string, r
 
     task.status = "completed";
     task.progress = 100;
+    task.fileId = result.fileId;
+    task.filePath = result.filePath;
 
     return result.fileId;
   } catch (e) {
@@ -124,8 +150,22 @@ export async function saveTempFile(fileId: string, destination: string): Promise
   return invokeTauri<string>(TAURI_COMMANDS.saveTempFile, { fileId, destination });
 }
 
+/**
+ * 用系统默认程序打开已下载的文件。
+ *
+ * @param fileId - 临时文件 id（下载任务的 task id）。
+ */
 export async function openTempFile(fileId: string): Promise<void> {
   return invokeTauri<void>(TAURI_COMMANDS.openTempFile, { fileId });
+}
+
+/**
+ * 在系统文件管理器中打开文件所在目录（并定位到该文件）。
+ *
+ * @param fileId - 临时文件 id（下载任务的 task id）。
+ */
+export async function openTempFileFolder(fileId: string): Promise<void> {
+  return invokeTauri<void>(TAURI_COMMANDS.openTempFileFolder, { fileId });
 }
 
 export function getDownloadTasks(): Map<string, DownloadTask> {

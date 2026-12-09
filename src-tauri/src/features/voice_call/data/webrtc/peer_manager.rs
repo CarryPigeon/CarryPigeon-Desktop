@@ -8,15 +8,36 @@ use tracing::{info, warn};
 
 use crate::features::voice_call::domain::model::{AnswerData, OfferData};
 
+use rtc::media_stream::MediaStreamTrack;
+use rtc::peer_connection::configuration::media_engine::{MIME_TYPE_OPUS, MediaEngine};
+use rtc::rtp;
+use rtc::rtp_transceiver::rtp_sender::{
+    RTCRtpCodec, RTCRtpCodecParameters, RTCRtpCodingParameters, RTCRtpEncodingParameters,
+    RtpCodecKind,
+};
+use webrtc::media_stream::track_local::TrackLocal;
+use webrtc::media_stream::track_local::static_rtp::TrackLocalStaticRTP;
+use webrtc::media_stream::track_remote::{TrackRemote, TrackRemoteEvent};
+use webrtc::peer_connection::{
+    PeerConnection, PeerConnectionBuilder, PeerConnectionEventHandler, RTCConfigurationBuilder,
+    RTCIceCandidateInit, RTCIceConnectionState, RTCIceGatheringState, RTCIceServer,
+    RTCPeerConnectionIceEvent, RTCSessionDescription,
+};
+
 /// RTP 音频时钟步进：48kHz 下每 20ms 帧 +960 采样（RFC 3550）。
 const RTP_TIMESTAMP_STEP: u64 = 960;
+
+/// 本地 UDP 绑定地址：`0.0.0.0:0` 表示在所有本机网卡上取临时端口。
+const LOCAL_UDP_ADDR: &str = "0.0.0.0:0";
 
 #[derive(Clone)]
 pub struct PeerConnectionHandle {
     pub session_id: String,
-    pub connection: Arc<webrtc::peer_connection::RTCPeerConnection>,
-    pub local_track: Arc<webrtc::track::track_local::track_local_static_rtp::TrackLocalStaticRTP>,
+    pub connection: Arc<dyn PeerConnection>,
+    pub local_track: Arc<TrackLocalStaticRTP>,
     pub ice_state_tx: tokio::sync::watch::Sender<String>,
+    /// 远端音频帧接收端：首次 `on_track` 注册回调时被取出并转交回调任务。
+    pub audio_rx: Arc<Mutex<Option<tokio::sync::mpsc::Receiver<Vec<u8>>>>>,
     pub seq: Arc<AtomicU64>,
     /// RTP 时间戳时钟：按 48kHz 采样数单调递增（修复墙钟毫秒截断）。
     pub timestamp: Arc<AtomicU64>,
@@ -40,20 +61,59 @@ fn random_ssrc() -> u32 {
     if value == 0 { 1 } else { value }
 }
 
-/// 安装 ICE 候选回调，返回接收端供调用方收集候选 JSON。
-fn install_candidate_collector(
-    pc: &webrtc::peer_connection::RTCPeerConnection,
-) -> tokio::sync::mpsc::Receiver<String> {
-    let (candidate_tx, candidate_rx) = tokio::sync::mpsc::channel::<String>(128);
-    pc.on_ice_candidate(Box::new(move |candidate| {
-        if let Some(c) = candidate
-            && let Ok(json) = serde_json::to_string(&c)
+/// 事件处理器：在连接构建时注入，负责把 webrtc 事件转发到通道。
+///
+/// rtc 0.21 的 PeerConnection 是 `webrtc` 门面 crate 的 trait，回调必须
+/// 在 `PeerConnectionBuilder::build` 之前通过 handler 提供；因此 ICE 候选、
+/// ICE 状态、gathering 状态与远端音轨都在这里转成通道消息。
+struct VoicePeerHandler {
+    ice_state_tx: tokio::sync::watch::Sender<String>,
+    gather_tx: tokio::sync::watch::Sender<RTCIceGatheringState>,
+    candidate_tx: tokio::sync::mpsc::Sender<String>,
+    audio_tx: tokio::sync::mpsc::Sender<Vec<u8>>,
+}
+
+#[async_trait::async_trait]
+impl PeerConnectionEventHandler for VoicePeerHandler {
+    async fn on_ice_candidate(&self, event: RTCPeerConnectionIceEvent) {
+        if let Ok(init) = event.candidate.to_json()
+            && let Ok(json) = serde_json::to_string(&init)
         {
-            let _ = candidate_tx.try_send(json);
+            let _ = self.candidate_tx.try_send(json);
         }
-        Box::pin(async {})
-    }));
-    candidate_rx
+    }
+
+    async fn on_ice_connection_state_change(&self, state: RTCIceConnectionState) {
+        let s = format!("{:?}", state).to_lowercase();
+        let _ = self.ice_state_tx.send(s);
+    }
+
+    async fn on_ice_gathering_state_change(&self, state: RTCIceGatheringState) {
+        let _ = self.gather_tx.send(state);
+    }
+
+    async fn on_track(&self, track: Arc<dyn TrackRemote>) {
+        let audio_tx = self.audio_tx.clone();
+        tokio::spawn(async move {
+            while let Some(event) = track.poll().await {
+                if let TrackRemoteEvent::OnRtpPacket(pkt) = event {
+                    // 应用侧尚未注册回调时丢弃本帧，避免阻塞驱动或无限增长。
+                    let _ = audio_tx.try_send(pkt.payload.to_vec());
+                }
+            }
+        });
+    }
+}
+
+/// 一次连接构建的产物。
+struct BuiltConnection {
+    pc: Arc<dyn PeerConnection>,
+    track: Arc<TrackLocalStaticRTP>,
+    ice_state_tx: tokio::sync::watch::Sender<String>,
+    gather_rx: tokio::sync::watch::Receiver<RTCIceGatheringState>,
+    candidate_rx: tokio::sync::mpsc::Receiver<String>,
+    audio_rx: tokio::sync::mpsc::Receiver<Vec<u8>>,
+    ssrc: u32,
 }
 
 /// 收集初始 ICE 候选。
@@ -62,8 +122,8 @@ fn install_candidate_collector(
 /// 且必须等到 gathering complete 或触及 5s 硬上限才返回，
 /// 避免弱网下候选被静默丢弃导致呼叫建立失败。
 async fn gather_initial_candidates(
-    pc: &webrtc::peer_connection::RTCPeerConnection,
     mut candidate_rx: tokio::sync::mpsc::Receiver<String>,
+    gather_rx: tokio::sync::watch::Receiver<RTCIceGatheringState>,
 ) -> Vec<String> {
     const IDLE_WINDOW: Duration = Duration::from_millis(1500);
     const HARD_DEADLINE: Duration = Duration::from_secs(5);
@@ -80,9 +140,7 @@ async fn gather_initial_candidates(
             Err(_) => {}       // 本轮空闲窗口到期，进入状态判定
         }
 
-        if pc.ice_gathering_state()
-            == webrtc::ice_transport::ice_gathering_state::RTCIceGatheringState::Complete
-        {
+        if *gather_rx.borrow() == RTCIceGatheringState::Complete {
             // 排空残余候选后结束
             while let Ok(candidate) = candidate_rx.try_recv() {
                 candidates.push(candidate);
@@ -118,39 +176,39 @@ impl WebRtcPeerManager {
         }
     }
 
-    fn build_api() -> anyhow::Result<webrtc::api::API> {
-        let mut media = webrtc::api::media_engine::MediaEngine::default();
-
-        let codec = webrtc::rtp_transceiver::rtp_codec::RTCRtpCodecParameters {
-            capability: webrtc::rtp_transceiver::rtp_codec::RTCRtpCodecCapability {
-                mime_type: webrtc::api::media_engine::MIME_TYPE_OPUS.to_string(),
-                clock_rate: 48000,
-                channels: 2,
-                sdp_fmtp_line: "minptime=20;useinbandfec=1".to_string(),
-                ..Default::default()
-            },
-            payload_type: 111,
-            ..Default::default()
-        };
-
-        media.register_codec(
-            codec,
-            webrtc::rtp_transceiver::rtp_codec::RTPCodecType::Audio,
-        )?;
-
-        Ok(webrtc::api::APIBuilder::new()
-            .with_media_engine(media)
-            .build())
+    /// 构建 MediaEngine（当前仅注册 Opus，与信令层约定保持一致）。
+    fn build_media_engine() -> anyhow::Result<MediaEngine> {
+        let mut media = MediaEngine::default();
+        media
+            .register_codec(
+                RTCRtpCodecParameters {
+                    rtp_codec: Self::opus_codec(),
+                    payload_type: 111,
+                },
+                RtpCodecKind::Audio,
+            )
+            .context("VOICE_CALL_PEER_CONNECTION_FAILED: register opus codec")?;
+        Ok(media)
     }
 
-    fn ice_servers(&self) -> Vec<webrtc::ice_transport::ice_server::RTCIceServer> {
-        let mut servers = vec![webrtc::ice_transport::ice_server::RTCIceServer {
+    fn opus_codec() -> RTCRtpCodec {
+        RTCRtpCodec {
+            mime_type: MIME_TYPE_OPUS.to_string(),
+            clock_rate: 48000,
+            channels: 2,
+            sdp_fmtp_line: "minptime=20;useinbandfec=1".to_string(),
+            rtcp_feedback: vec![],
+        }
+    }
+
+    fn ice_servers(&self) -> Vec<RTCIceServer> {
+        let mut servers = vec![RTCIceServer {
             urls: vec![self.stun_server.clone()],
             ..Default::default()
         }];
 
         if let Some(ref turn) = self.turn_server {
-            servers.push(webrtc::ice_transport::ice_server::RTCIceServer {
+            servers.push(RTCIceServer {
                 urls: vec![turn.clone()],
                 ..Default::default()
             });
@@ -159,55 +217,106 @@ impl WebRtcPeerManager {
         servers
     }
 
-    fn opus_capability() -> webrtc::rtp_transceiver::rtp_codec::RTCRtpCodecCapability {
-        webrtc::rtp_transceiver::rtp_codec::RTCRtpCodecCapability {
-            mime_type: webrtc::api::media_engine::MIME_TYPE_OPUS.to_string(),
-            clock_rate: 48000,
-            channels: 2,
-            sdp_fmtp_line: "minptime=20;useinbandfec=1".to_string(),
-            ..Default::default()
-        }
-    }
-
-    fn build_track() -> webrtc::track::track_local::track_local_static_rtp::TrackLocalStaticRTP {
-        webrtc::track::track_local::track_local_static_rtp::TrackLocalStaticRTP::new(
-            Self::opus_capability(),
-            "audio".to_string(),
+    /// 构建本地音频轨道；SSRC 必须与发送 RTP 包时使用的一致。
+    fn build_track(ssrc: u32) -> TrackLocalStaticRTP {
+        let track = MediaStreamTrack::new(
             "pigeon-audio".to_string(),
-        )
+            "audio".to_string(),
+            "audio".to_string(),
+            RtpCodecKind::Audio,
+            vec![RTCRtpEncodingParameters {
+                rtp_coding_parameters: RTCRtpCodingParameters {
+                    rid: String::new(),
+                    ssrc: Some(ssrc),
+                    rtx: None,
+                    fec: None,
+                },
+                active: true,
+                codec: Self::opus_codec(),
+                ..Default::default()
+            }],
+        );
+        TrackLocalStaticRTP::new(track)
     }
 
-    /// Create a peer connection and generate an SDP offer (caller side)
-    pub async fn create_offer(&self, session_id: &str) -> anyhow::Result<OfferData> {
-        let api = Self::build_api()?;
+    /// 构建一条 PeerConnection（含事件通道与本地轨道）。
+    async fn build_connection(&self) -> anyhow::Result<BuiltConnection> {
+        let media = Self::build_media_engine()?;
 
-        let config = webrtc::peer_connection::configuration::RTCConfiguration {
-            ice_servers: self.ice_servers(),
-            ..Default::default()
-        };
+        let (ice_state_tx, _) = tokio::sync::watch::channel("new".to_string());
+        let (gather_tx, gather_rx) = tokio::sync::watch::channel(RTCIceGatheringState::New);
+        let (candidate_tx, candidate_rx) = tokio::sync::mpsc::channel::<String>(128);
+        let (audio_tx, audio_rx) = tokio::sync::mpsc::channel::<Vec<u8>>(256);
 
-        let pc = api
-            .new_peer_connection(config)
+        let handler = Arc::new(VoicePeerHandler {
+            ice_state_tx: ice_state_tx.clone(),
+            gather_tx,
+            candidate_tx,
+            audio_tx,
+        });
+
+        let config = RTCConfigurationBuilder::default()
+            .with_ice_servers(self.ice_servers())
+            .build();
+
+        let pc = PeerConnectionBuilder::new()
+            .with_configuration(config)
+            .with_media_engine(media)
+            .with_handler(handler)
+            .with_udp_addrs(vec![LOCAL_UDP_ADDR.to_string()])
+            .build()
             .await
             .context("VOICE_CALL_PEER_CONNECTION_FAILED")?;
+        let pc: Arc<dyn PeerConnection> = Arc::new(pc);
 
-        let track = Arc::new(Self::build_track());
-
+        let ssrc = random_ssrc();
+        let track = Arc::new(Self::build_track(ssrc));
         pc.add_track(track.clone())
             .await
             .context("VOICE_CALL_PEER_CONNECTION_FAILED: add track")?;
 
-        // Collect ICE candidates
-        let mut candidate_rx = install_candidate_collector(&pc);
+        Ok(BuiltConnection {
+            pc,
+            track,
+            ice_state_tx,
+            gather_rx,
+            candidate_rx,
+            audio_rx,
+            ssrc,
+        })
+    }
 
-        // ICE connection state watcher
-        let (ice_state_tx, _) = tokio::sync::watch::channel("new".to_string());
-        let ice_tx_clone = ice_state_tx.clone();
-        pc.on_ice_connection_state_change(Box::new(move |state| {
-            let s = format!("{:?}", state).to_lowercase();
-            let _ = ice_tx_clone.send(s);
-            Box::pin(async {})
-        }));
+    fn make_handle(
+        session_id: &str,
+        pc: Arc<dyn PeerConnection>,
+        track: Arc<TrackLocalStaticRTP>,
+        ice_state_tx: tokio::sync::watch::Sender<String>,
+        audio_rx: tokio::sync::mpsc::Receiver<Vec<u8>>,
+        ssrc: u32,
+    ) -> PeerConnectionHandle {
+        PeerConnectionHandle {
+            session_id: session_id.to_string(),
+            connection: pc,
+            local_track: track,
+            ice_state_tx,
+            audio_rx: Arc::new(Mutex::new(Some(audio_rx))),
+            seq: Arc::new(AtomicU64::new(0)),
+            timestamp: Arc::new(AtomicU64::new(random_ssrc() as u64)),
+            ssrc,
+        }
+    }
+
+    /// Create a peer connection and generate an SDP offer (caller side)
+    pub async fn create_offer(&self, session_id: &str) -> anyhow::Result<OfferData> {
+        let BuiltConnection {
+            pc,
+            track,
+            ice_state_tx,
+            gather_rx,
+            candidate_rx,
+            audio_rx,
+            ssrc,
+        } = self.build_connection().await?;
 
         // Create SDP offer
         let offer = pc
@@ -220,17 +329,9 @@ impl WebRtcPeerManager {
             .context("VOICE_CALL_PEER_CONNECTION_FAILED: set_local_description")?;
 
         // Gather initial ICE candidates（持续到 complete / 空闲超时）
-        let candidates = gather_initial_candidates(&pc, candidate_rx).await;
+        let candidates = gather_initial_candidates(candidate_rx, gather_rx).await;
 
-        let handle = PeerConnectionHandle {
-            session_id: session_id.to_string(),
-            connection: Arc::new(pc),
-            local_track: track,
-            ice_state_tx,
-            seq: Arc::new(AtomicU64::new(0)),
-            timestamp: Arc::new(AtomicU64::new(random_ssrc() as u64)),
-            ssrc: random_ssrc(),
-        };
+        let handle = Self::make_handle(session_id, pc, track, ice_state_tx, audio_rx, ssrc);
 
         self.connections
             .lock()
@@ -249,40 +350,18 @@ impl WebRtcPeerManager {
         session_id: &str,
         offer_sdp: &str,
     ) -> anyhow::Result<AnswerData> {
-        let api = Self::build_api()?;
-
-        let config = webrtc::peer_connection::configuration::RTCConfiguration {
-            ice_servers: self.ice_servers(),
-            ..Default::default()
-        };
-
-        let pc = api
-            .new_peer_connection(config)
-            .await
-            .context("VOICE_CALL_PEER_CONNECTION_FAILED")?;
-
-        let track = Arc::new(Self::build_track());
-
-        pc.add_track(track.clone())
-            .await
-            .context("VOICE_CALL_PEER_CONNECTION_FAILED: add track")?;
-
-        // Collect ICE candidates
-        let mut candidate_rx = install_candidate_collector(&pc);
-
-        let (ice_state_tx, _) = tokio::sync::watch::channel("new".to_string());
-        let ice_tx_clone = ice_state_tx.clone();
-        pc.on_ice_connection_state_change(Box::new(move |state| {
-            let s = format!("{:?}", state).to_lowercase();
-            let _ = ice_tx_clone.send(s);
-            Box::pin(async {})
-        }));
+        let BuiltConnection {
+            pc,
+            track,
+            ice_state_tx,
+            gather_rx,
+            candidate_rx,
+            audio_rx,
+            ssrc,
+        } = self.build_connection().await?;
 
         // Set remote description
-        let offer_desc =
-            webrtc::peer_connection::sdp::session_description::RTCSessionDescription::offer(
-                offer_sdp.to_string(),
-            )
+        let offer_desc = RTCSessionDescription::offer(offer_sdp.to_string())
             .context("VOICE_CALL_PEER_CONNECTION_FAILED: invalid offer SDP")?;
 
         pc.set_remote_description(offer_desc)
@@ -300,17 +379,9 @@ impl WebRtcPeerManager {
             .context("VOICE_CALL_PEER_CONNECTION_FAILED: set_local_description")?;
 
         // Gather initial candidates（持续到 complete / 空闲超时）
-        let candidates = gather_initial_candidates(&pc, candidate_rx).await;
+        let candidates = gather_initial_candidates(candidate_rx, gather_rx).await;
 
-        let handle = PeerConnectionHandle {
-            session_id: session_id.to_string(),
-            connection: Arc::new(pc),
-            local_track: track,
-            ice_state_tx,
-            seq: Arc::new(AtomicU64::new(0)),
-            timestamp: Arc::new(AtomicU64::new(random_ssrc() as u64)),
-            ssrc: random_ssrc(),
-        };
+        let handle = Self::make_handle(session_id, pc, track, ice_state_tx, audio_rx, ssrc);
 
         self.connections
             .lock()
@@ -338,10 +409,7 @@ impl WebRtcPeerManager {
                 .clone()
         };
 
-        let desc =
-            webrtc::peer_connection::sdp::session_description::RTCSessionDescription::answer(
-                answer_sdp.to_string(),
-            )
+        let desc = RTCSessionDescription::answer(answer_sdp.to_string())
             .context("VOICE_CALL_PEER_CONNECTION_FAILED: invalid answer SDP")?;
 
         handle
@@ -367,9 +435,8 @@ impl WebRtcPeerManager {
                 .clone()
         };
 
-        let candidate: webrtc::ice_transport::ice_candidate::RTCIceCandidateInit =
-            serde_json::from_str(candidate_json)
-                .context("VOICE_CALL_ICE_FAILED: invalid candidate JSON")?;
+        let candidate: RTCIceCandidateInit = serde_json::from_str(candidate_json)
+            .context("VOICE_CALL_ICE_FAILED: invalid candidate JSON")?;
 
         handle
             .connection
@@ -380,31 +447,36 @@ impl WebRtcPeerManager {
         Ok(())
     }
 
+    /// 把远端音频帧转交给回调（首次调用时接管连接的音频接收端）。
+    async fn attach_audio_callback(
+        handle: &PeerConnectionHandle,
+        callback: Arc<dyn Fn(Vec<u8>) + Send + Sync>,
+    ) {
+        let receiver = handle.audio_rx.lock().await.take();
+        if let Some(mut rx) = receiver {
+            tokio::spawn(async move {
+                while let Some(payload) = rx.recv().await {
+                    callback(payload);
+                }
+            });
+        }
+    }
+
     /// Register callback for received audio data
     pub async fn on_track(
         &self,
         session_id: &str,
         callback: Arc<dyn Fn(Vec<u8>) + Send + Sync>,
     ) -> anyhow::Result<()> {
-        let conns = self.connections.lock().await;
-        let handle = conns
-            .get(session_id)
-            .context("VOICE_CALL_SESSION_NOT_FOUND")?;
+        let handle = {
+            let conns = self.connections.lock().await;
+            conns
+                .get(session_id)
+                .context("VOICE_CALL_SESSION_NOT_FOUND")?
+                .clone()
+        };
 
-        let pc = handle.connection.clone();
-
-        pc.on_track(Box::new(
-            move |track: Arc<webrtc::track::track_remote::TrackRemote>, _receiver, _transceiver| {
-                let cb = callback.clone();
-                tokio::spawn(async move {
-                    let mut buf = vec![0u8; 1500];
-                    while let Ok((pkt, _attributes)) = track.read(&mut buf).await {
-                        cb(pkt.payload.to_vec());
-                    }
-                });
-                Box::pin(async {})
-            },
-        ));
+        Self::attach_audio_callback(&handle, callback).await;
 
         Ok(())
     }
@@ -420,15 +492,18 @@ impl WebRtcPeerManager {
                 .clone()
         };
 
-        use webrtc::rtp::packet::Packet;
+        Self::write_audio(&handle, data).await
+    }
 
+    /// 把一帧 Opus 数据封装为 RTP 包并写入本地轨道。
+    async fn write_audio(handle: &PeerConnectionHandle, data: &[u8]) -> anyhow::Result<()> {
         let seq = handle.seq.fetch_add(1, Ordering::Relaxed);
         // RTP 时钟：按 48kHz 采样数递增；SSRC 为每连接随机值。
         let timestamp = handle
             .timestamp
             .fetch_add(RTP_TIMESTAMP_STEP, Ordering::Relaxed) as u32;
-        let pkt = Packet {
-            header: webrtc::rtp::header::Header {
+        let pkt = rtp::Packet {
+            header: rtp::header::Header {
                 version: 2,
                 padding: false,
                 extension: false,
@@ -447,9 +522,9 @@ impl WebRtcPeerManager {
 
         handle
             .local_track
-            .write_rtp_with_extensions(&pkt, &[])
+            .write_rtp(pkt)
             .await
-            .context("VOICE_CALL_AUDIO_ENCODE_FAILED: write_rtp_with_extensions")?;
+            .context("VOICE_CALL_AUDIO_ENCODE_FAILED: write_rtp")?;
 
         Ok(())
     }
@@ -496,32 +571,15 @@ impl WebRtcPeerManager {
         participant_id: &str,
     ) -> anyhow::Result<OfferData> {
         let key = Self::conn_key(session_id, participant_id);
-        let api = Self::build_api()?;
-
-        let config = webrtc::peer_connection::configuration::RTCConfiguration {
-            ice_servers: self.ice_servers(),
-            ..Default::default()
-        };
-
-        let pc = api
-            .new_peer_connection(config)
-            .await
-            .context("VOICE_CALL_PEER_CONNECTION_FAILED")?;
-
-        let track = Arc::new(Self::build_track());
-        pc.add_track(track.clone())
-            .await
-            .context("VOICE_CALL_PEER_CONNECTION_FAILED: add track")?;
-
-        let mut candidate_rx = install_candidate_collector(&pc);
-
-        let (ice_state_tx, _) = tokio::sync::watch::channel("new".to_string());
-        let ice_tx_clone = ice_state_tx.clone();
-        pc.on_ice_connection_state_change(Box::new(move |state| {
-            let s = format!("{:?}", state).to_lowercase();
-            let _ = ice_tx_clone.send(s);
-            Box::pin(async {})
-        }));
+        let BuiltConnection {
+            pc,
+            track,
+            ice_state_tx,
+            gather_rx,
+            candidate_rx,
+            audio_rx,
+            ssrc,
+        } = self.build_connection().await?;
 
         let offer = pc
             .create_offer(None)
@@ -532,17 +590,9 @@ impl WebRtcPeerManager {
             .await
             .context("VOICE_CALL_PEER_CONNECTION_FAILED: set_local_description")?;
 
-        let candidates = gather_initial_candidates(&pc, candidate_rx).await;
+        let candidates = gather_initial_candidates(candidate_rx, gather_rx).await;
 
-        let handle = PeerConnectionHandle {
-            session_id: key.clone(),
-            connection: Arc::new(pc),
-            local_track: track,
-            ice_state_tx,
-            seq: Arc::new(AtomicU64::new(0)),
-            timestamp: Arc::new(AtomicU64::new(random_ssrc() as u64)),
-            ssrc: random_ssrc(),
-        };
+        let handle = Self::make_handle(&key, pc, track, ice_state_tx, audio_rx, ssrc);
 
         self.connections.lock().await.insert(key, handle);
 
@@ -559,37 +609,17 @@ impl WebRtcPeerManager {
         offer_sdp: &str,
     ) -> anyhow::Result<AnswerData> {
         let key = Self::conn_key(session_id, participant_id);
-        let api = Self::build_api()?;
+        let BuiltConnection {
+            pc,
+            track,
+            ice_state_tx,
+            gather_rx,
+            candidate_rx,
+            audio_rx,
+            ssrc,
+        } = self.build_connection().await?;
 
-        let config = webrtc::peer_connection::configuration::RTCConfiguration {
-            ice_servers: self.ice_servers(),
-            ..Default::default()
-        };
-
-        let pc = api
-            .new_peer_connection(config)
-            .await
-            .context("VOICE_CALL_PEER_CONNECTION_FAILED")?;
-
-        let track = Arc::new(Self::build_track());
-        pc.add_track(track.clone())
-            .await
-            .context("VOICE_CALL_PEER_CONNECTION_FAILED: add track")?;
-
-        let mut candidate_rx = install_candidate_collector(&pc);
-
-        let (ice_state_tx, _) = tokio::sync::watch::channel("new".to_string());
-        let ice_tx_clone = ice_state_tx.clone();
-        pc.on_ice_connection_state_change(Box::new(move |state| {
-            let s = format!("{:?}", state).to_lowercase();
-            let _ = ice_tx_clone.send(s);
-            Box::pin(async {})
-        }));
-
-        let offer_desc =
-            webrtc::peer_connection::sdp::session_description::RTCSessionDescription::offer(
-                offer_sdp.to_string(),
-            )
+        let offer_desc = RTCSessionDescription::offer(offer_sdp.to_string())
             .context("VOICE_CALL_PEER_CONNECTION_FAILED: invalid offer SDP")?;
 
         pc.set_remote_description(offer_desc)
@@ -605,17 +635,9 @@ impl WebRtcPeerManager {
             .await
             .context("VOICE_CALL_PEER_CONNECTION_FAILED: set_local_description")?;
 
-        let candidates = gather_initial_candidates(&pc, candidate_rx).await;
+        let candidates = gather_initial_candidates(candidate_rx, gather_rx).await;
 
-        let handle = PeerConnectionHandle {
-            session_id: key.clone(),
-            connection: Arc::new(pc),
-            local_track: track,
-            ice_state_tx,
-            seq: Arc::new(AtomicU64::new(0)),
-            timestamp: Arc::new(AtomicU64::new(random_ssrc() as u64)),
-            ssrc: random_ssrc(),
-        };
+        let handle = Self::make_handle(&key, pc, track, ice_state_tx, audio_rx, ssrc);
 
         self.connections.lock().await.insert(key, handle);
 
@@ -640,10 +662,7 @@ impl WebRtcPeerManager {
                 .clone()
         };
 
-        let desc =
-            webrtc::peer_connection::sdp::session_description::RTCSessionDescription::answer(
-                answer_sdp.to_string(),
-            )
+        let desc = RTCSessionDescription::answer(answer_sdp.to_string())
             .context("VOICE_CALL_PEER_CONNECTION_FAILED: invalid answer SDP")?;
 
         handle
@@ -670,9 +689,8 @@ impl WebRtcPeerManager {
                 .clone()
         };
 
-        let candidate: webrtc::ice_transport::ice_candidate::RTCIceCandidateInit =
-            serde_json::from_str(candidate_json)
-                .context("VOICE_CALL_ICE_FAILED: invalid candidate JSON")?;
+        let candidate: RTCIceCandidateInit = serde_json::from_str(candidate_json)
+            .context("VOICE_CALL_ICE_FAILED: invalid candidate JSON")?;
 
         handle
             .connection
@@ -690,23 +708,15 @@ impl WebRtcPeerManager {
         callback: Arc<dyn Fn(Vec<u8>) + Send + Sync>,
     ) -> anyhow::Result<()> {
         let key = Self::conn_key(session_id, participant_id);
-        let conns = self.connections.lock().await;
-        let handle = conns.get(&key).context("VOICE_CALL_SESSION_NOT_FOUND")?;
-        let pc = handle.connection.clone();
-        drop(conns);
+        let handle = {
+            let conns = self.connections.lock().await;
+            conns
+                .get(&key)
+                .context("VOICE_CALL_SESSION_NOT_FOUND")?
+                .clone()
+        };
 
-        pc.on_track(Box::new(
-            move |track: Arc<webrtc::track::track_remote::TrackRemote>, _receiver, _transceiver| {
-                let cb = callback.clone();
-                tokio::spawn(async move {
-                    let mut buf = vec![0u8; 1500];
-                    while let Ok((pkt, _attributes)) = track.read(&mut buf).await {
-                        cb(pkt.payload.to_vec());
-                    }
-                });
-                Box::pin(async {})
-            },
-        ));
+        Self::attach_audio_callback(&handle, callback).await;
 
         Ok(())
     }
@@ -726,35 +736,7 @@ impl WebRtcPeerManager {
                 .clone()
         };
 
-        let seq = handle.seq.fetch_add(1, Ordering::Relaxed);
-        let timestamp = handle
-            .timestamp
-            .fetch_add(RTP_TIMESTAMP_STEP, Ordering::Relaxed) as u32;
-        let pkt = webrtc::rtp::packet::Packet {
-            header: webrtc::rtp::header::Header {
-                version: 2,
-                padding: false,
-                extension: false,
-                marker: false,
-                payload_type: 111,
-                sequence_number: seq as u16,
-                timestamp,
-                ssrc: handle.ssrc,
-                csrc: vec![],
-                extension_profile: 0,
-                extensions: vec![],
-                extensions_padding: 0,
-            },
-            payload: bytes::Bytes::from(data.to_vec()),
-        };
-
-        handle
-            .local_track
-            .write_rtp_with_extensions(&pkt, &[])
-            .await
-            .context("VOICE_CALL_AUDIO_ENCODE_FAILED: write_rtp_with_extensions")?;
-
-        Ok(())
+        Self::write_audio(&handle, data).await
     }
 
     pub async fn close_peer_connection_for(

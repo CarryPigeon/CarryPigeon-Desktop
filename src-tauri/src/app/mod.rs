@@ -386,6 +386,7 @@ pub fn run() -> anyhow::Result<()> {
             crate::shared::temp_file::commands::remove_temp_file,
             crate::shared::temp_file::commands::save_temp_file,
             crate::shared::temp_file::commands::open_temp_file,
+            crate::shared::temp_file::commands::open_temp_file_folder,
             // db
             crate::shared::db::commands::db_init,
             crate::shared::db::commands::db_execute,

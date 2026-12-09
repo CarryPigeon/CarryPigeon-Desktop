@@ -124,6 +124,9 @@ export function createPluginsRuntimeStateAccess(serverSocket: string): PluginsRu
     listSettingsItems() {
       return runtimeAccess.listSettingsItems();
     },
+    listMessageTypes() {
+      return runtimeAccess.listMessageTypes();
+    },
     setHostBridge(bridge): void {
       runtimeAccess.setHostBridge(bridge);
     },

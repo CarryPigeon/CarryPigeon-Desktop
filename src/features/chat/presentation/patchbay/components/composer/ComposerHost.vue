@@ -14,6 +14,15 @@ import StickerPickerButton from "@/features/chat/presentation/patchbay/component
 import FileUploadButton from "@/features/chat/message-flow/upload/presentation/components/FileUploadButton.vue";
 import VoiceMessageRecorder from "@/features/chat/message-flow/message/presentation/components/VoiceMessageRecorder.vue";
 import LinkPreviewCard from "./LinkPreviewCard.vue";
+import MentionMenu from "./MentionMenu.vue";
+import {
+  applyMentionToDraft,
+  buildMentionMenuItems,
+  firstSelectableIndex,
+  matchMentionTrigger,
+  nextSelectableIndex,
+  type MentionMenuItem,
+} from "./mention";
 import type { ChatLinkPreview } from "@/features/chat/domain/types/chatApiModels";
 import type { ComposerSubmitPayload } from "@/features/chat/message-flow/api-types";
 import AttachmentPreviewBar from "@/features/chat/message-flow/upload/presentation/components/AttachmentPreviewBar.vue";
@@ -103,7 +112,8 @@ const logger = createLogger("ComposerHost");
  */
 const isVoiceDomain = computed(() => props.domainId.trim() === "Core:Voice");
 
-const domainExpanded = ref(false);
+/** domain 下拉列表是否打开（打开期间不折叠输入区，避免列表随输入区一起收起）。 */
+const domainMenuOpen = ref(false);
 const isUploadingVoice = ref(false);
 
 /** 附件列表快照（响应式）。 */
@@ -133,6 +143,8 @@ function expand(): void {
 
 function scheduleCollapse(): void {
   if (shouldBeExpanded.value) return;
+  // domain 下拉列表打开时焦点在 Teleport 出去的浮层里，不能因此折叠输入区
+  if (domainMenuOpen.value) return;
   if (collapseTimer) clearTimeout(collapseTimer);
   collapseTimer = setTimeout(() => {
     collapsed.value = true;
@@ -289,6 +301,24 @@ function handleKeydown(_: string | number, event: { e: KeyboardEvent }): void {
     return;
   }
 
+  // 提及菜单可见时：方向键移动高亮，Enter / Tab 选中高亮行（不发送消息）
+  if (mentionMenuVisible.value) {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      e.stopPropagation();
+      const next = nextSelectableIndex(mentionItems.value, mentionActiveIndex.value, e.key === "ArrowDown" ? 1 : -1);
+      if (next >= 0) mentionActiveIndex.value = next;
+      return;
+    }
+    if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
+      e.preventDefault();
+      e.stopPropagation();
+      const item = mentionItems.value[mentionActiveIndex.value];
+      if (item && !item.disabled) pickMention(item);
+      return;
+    }
+  }
+
   // 处理 Escape：优先关闭提及菜单；若输入为空则取消焦点并折叠
   if (e.key === "Escape") {
     if (props.mentionMenuOpen) {
@@ -365,9 +395,14 @@ function handleUpdateDomainId(v: string): void {
  */
 function handleUpdateDraft(v: string): void {
   emit("update:draft", v);
-  const match = /(^|\s)@([^\s@]*)$/.exec(v);
-  if (match) {
-    emit("mentionQuery", match[2] ?? "");
+  const trigger = matchMentionTrigger(v);
+  if (trigger) {
+    mentionQuery.value = trigger.query;
+    emit("mentionQuery", trigger.query);
+  } else {
+    mentionQuery.value = "";
+    // 草稿离开触发态（删掉 @ 或后面输入了空白）时收起菜单，避免菜单滞留遮挡消息区。
+    if (props.mentionMenuOpen) emit("closeMentionMenu");
   }
   const URL_RE = /https?:\/\/[^\s]+/;
   const urlMatch = URL_RE.exec(v);
@@ -378,19 +413,70 @@ function handleUpdateDraft(v: string): void {
 }
 
 /**
- * 系统级提及列表：@everyone 和 @here。
- * 只有 admin/owner 角色的用户可以发送。
+ * 当前 @ 查询词（草稿末尾 `@` 之后的文本）。
  */
-const systemMentions = computed(() => {
-  const items: Array<{ type: "everyone" | "here"; label: string; disabled: boolean }> = [];
-  const isAdmin = props.currentUserRole === "admin" || props.currentUserRole === "owner";
-  items.push({ type: "everyone", label: "@everyone", disabled: !isAdmin });
-  items.push({ type: "here", label: "@here", disabled: !isAdmin });
-  return items;
-});
+const mentionQuery = ref("");
 
-function selectSystemMention(type: "everyone" | "here"): void {
-  emit("selectMention", { userId: type, displayName: type, type });
+/**
+ * 键盘高亮的菜单行下标。
+ */
+const mentionActiveIndex = ref(0);
+
+/**
+ * 提及菜单行：成员候选 + 系统级提及（@everyone / @here），按查询词过滤。
+ */
+const mentionItems = computed<MentionMenuItem[]>(() =>
+  buildMentionMenuItems({
+    candidates: props.mentionCandidates ?? [],
+    currentUserRole: props.currentUserRole,
+    query: mentionQuery.value,
+  }),
+);
+
+/**
+ * 菜单是否可见：宿主已打开，且当前查询确有可展示的行。
+ */
+const mentionMenuVisible = computed(() => Boolean(props.mentionMenuOpen) && mentionItems.value.length > 0);
+
+// 打开但无行可展示（查询词把成员与系统提及都过滤掉了）时通知宿主收起，
+// 否则会出现「看不见的浮层 + Enter 被吞掉、消息发不出去」。
+watch(
+  () => Boolean(props.mentionMenuOpen) && mentionItems.value.length === 0,
+  (empty) => {
+    if (empty) emit("closeMentionMenu");
+  },
+);
+
+// 候选变化后把高亮收敛到第一个可选行（无可选行时为 -1，即不高亮任何行）。
+watch(
+  mentionItems,
+  (items) => {
+    mentionActiveIndex.value = firstSelectableIndex(items);
+  },
+  { immediate: true },
+);
+
+/**
+ * 选中一行提及：把草稿末尾的 `@查询词` 替换为 `@名字 `，并通知宿主登记提及。
+ *
+ * 之前只写 draftMentions、不回填草稿文本，输入框里看不到任何变化（表现为「点了没反应」）。
+ *
+ * @param item - 选中的菜单行。
+ * @returns 无返回值。
+ */
+function pickMention(item: MentionMenuItem): void {
+  const next = applyMentionToDraft(props.draft, item.insertName);
+  if (next !== null) emit("update:draft", next);
+  emit("selectMention", item.mention);
+  mentionQuery.value = "";
+  mentionActiveIndex.value = 0;
+  void nextTick(() => {
+    const textarea = composerEl.value?.querySelector("textarea");
+    if (!textarea) return;
+    textarea.focus();
+    const end = textarea.value.length;
+    textarea.setSelectionRange(end, end);
+  });
 }
 
 </script>
@@ -448,9 +534,8 @@ function selectSystemMention(type: "everyone" | "here"): void {
       <DomainSelector
         :model-value="props.domainId"
         :options="props.domainOptions"
-        :collapsed="true"
         @update:model-value="handleUpdateDomainId"
-        @toggle-expand="domainExpanded = !domainExpanded"
+        @open-change="domainMenuOpen = $event"
       />
       <div class="cp-composer__tools">
         <StickerPickerButton
@@ -461,15 +546,6 @@ function selectSystemMention(type: "everyone" | "here"): void {
         <FileUploadButton @error="(err: string) => emit('file-upload-error', err)" />
         <ScreenshotButton />
       </div>
-    </div>
-
-    <!-- DomainSelector 展开行 -->
-    <div v-if="domainExpanded" class="cp-composer__domainRow">
-      <DomainSelector
-        :model-value="props.domainId"
-        :options="props.domainOptions"
-        @update:model-value="(v: string) => { handleUpdateDomainId(v); domainExpanded = false; }"
-      />
     </div>
 
     <!-- 输入区 + 附件预览 -->
@@ -541,35 +617,20 @@ function selectSystemMention(type: "everyone" | "here"): void {
       @dismiss="$emit('dismissLinkPreview')"
     />
 
-    <!-- 提及菜单 -->
-    <div v-if="props.mentionMenuOpen && (props.mentionCandidates?.length || systemMentions.length)" class="cp-mentionMenu" role="listbox">
-      <button
-        v-for="candidate in props.mentionCandidates"
-        :key="candidate.userId"
-        class="cp-mentionMenu__item"
-        type="button"
-        role="option"
-        @mousedown.prevent="emit('selectMention', { userId: candidate.userId, displayName: candidate.displayName })"
-      >
-        {{ candidate.displayName }}
-      </button>
-      <div v-if="props.mentionCandidates?.length && systemMentions.length" class="cp-mentionMenu__sep"></div>
-      <button
-        v-for="sys in systemMentions"
-        :key="sys.type"
-        class="cp-mentionMenu__item"
-        :class="{ 'cp-mentionMenu__item--disabled': sys.disabled }"
-        :disabled="sys.disabled"
-        :title="sys.disabled ? t('admin_only') : ''"
-        type="button"
-        @click="!sys.disabled && selectSystemMention(sys.type)"
-      >
-        {{ sys.label }}
-      </button>
-    </div>
     </div>
       </div>
     </div>
+
+    <!-- 提及菜单：Teleport 到 body 的独立浮层，不受折叠态 inert / overflow 裁切影响 -->
+    <MentionMenu
+      v-if="mentionMenuVisible"
+      :anchor="composerEl"
+      :items="mentionItems"
+      :active-index="mentionActiveIndex"
+      @select="pickMention"
+      @update:active-index="mentionActiveIndex = $event"
+      @close="emit('closeMentionMenu')"
+    />
   </section>
 </template>
 
@@ -588,10 +649,6 @@ function selectSystemMention(type: "everyone" | "here"): void {
   justify-content: space-between;
   gap: 8px;
   margin-bottom: 6px;
-}
-
-.cp-composer__domainRow {
-  margin-bottom: 8px;
 }
 
 .cp-composer__tools {
@@ -839,50 +896,6 @@ function selectSystemMention(type: "everyone" | "here"): void {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-/* 提及菜单：不透明浮层（菜单类）+ 行 hover 底色 */
-.cp-mentionMenu {
-  position: absolute;
-  z-index: 70;
-  bottom: 100%;
-  left: 0;
-  right: 0;
-  max-height: 180px;
-  overflow-y: auto;
-  border: 1px solid var(--cp-border);
-  background: var(--cp-panel-solid);
-  border-radius: var(--cp-radius-card);
-  box-shadow: var(--cp-shadow-float);
-  padding: 6px;
-  margin-bottom: 6px;
-}
-.cp-mentionMenu__item {
-  width: 100%;
-  display: block;
-  padding: 8px 10px;
-  border-radius: var(--cp-radius-sm);
-  border: none;
-  background: transparent;
-  color: var(--cp-text);
-  font-size: 12.5px;
-  text-align: left;
-  cursor: pointer;
-}
-.cp-mentionMenu__item:hover {
-  background: var(--cp-hover-bg);
-}
-.cp-mentionMenu__item--disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-.cp-mentionMenu__item--disabled:hover {
-  background: transparent;
-}
-.cp-mentionMenu__sep {
-  height: 1px;
-  margin: 6px 8px;
-  background: var(--cp-border-light, var(--cp-border));
 }
 
 /* 折叠态高度过渡：与展开区对称的 1fr↔0fr，交叉渐变避免瞬时跳变 */

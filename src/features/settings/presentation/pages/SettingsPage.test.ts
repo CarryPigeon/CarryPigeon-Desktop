@@ -23,6 +23,7 @@ vi.mock("@/features/plugins/api", () => ({
     forServer: () => ({
       listPluginSettingsItems: () => [],
       ensureRuntimeLoaded: async () => {},
+      resolvePluginDisplayNames: async () => ({}),
     }),
   }),
 }));

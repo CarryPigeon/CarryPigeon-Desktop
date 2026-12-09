@@ -17,9 +17,11 @@ import type { PluginRuntimeEntry } from "@/features/plugins/domain/types/pluginT
 import type { DomainsRegistry } from "./domainsRegistry";
 import { createRuntimeGuard } from "./guard";
 import { assertRequiredPermissions, CAPABILITY_SERVICE_NAMES, isServiceVisible, normalizePermissions } from "./permissions";
+import type { PluginMessageTypesRegistry } from "./messageTypesRegistry";
 import type { PluginSettingsRegistry } from "./pluginSettingsRegistry";
 import { createDomainsService } from "./services/domains";
 import { createIpcService, resolveIpcPrefixes } from "./services/ipc";
+import { createMessageTypesService } from "./services/messageTypes";
 import { createMessagesService } from "./services/messages";
 import { createNetworkService } from "./services/network";
 import { createSecretsService } from "./services/secrets";
@@ -35,6 +37,8 @@ export type ApplyPluginDeps = {
   registry: DomainsRegistry;
   /** 共享插件设置项注册表（可选：缺省时 `ctx.ui.registerSettingsItem` 为 no-op）。 */
   settingsRegistry?: PluginSettingsRegistry;
+  /** 共享发送类型注册表（可选：缺省时 `ctx.messageTypes.register` 为 no-op）。 */
+  messageTypesRegistry?: PluginMessageTypesRegistry;
   /** 宿主 chat UI 桥（可选：仅当 host 提供时注入 `ui` 服务）。 */
   uiBridge?: PluginUiBridge;
   /** chat 频道消息读取桥（`messages:read` 门控）。 */
@@ -114,7 +118,13 @@ export async function applyPlugin(
       if (isServiceVisible("ui", permissions) && deps.uiBridge) {
         ctx.set(
           "ui",
-          createUiService(deps.uiBridge, deps.settingsRegistry, ctx, runtime.pluginId, guard),
+          createUiService(deps.uiBridge, deps.settingsRegistry, ctx, runtime.pluginId, deps.serverSocket, guard),
+        );
+      }
+      if (isServiceVisible("messageTypes", permissions) && deps.messageTypesRegistry) {
+        ctx.set(
+          "messageTypes",
+          createMessageTypesService(deps.messageTypesRegistry, deps.registry, runtime, ctx, guard),
         );
       }
       if (isServiceVisible("ipc", permissions)) {

@@ -17,6 +17,10 @@ PUBLIC_ENTRY_CANDIDATES=(
   "components"
 )
 
+# 目录式公共入口：部分 feature（如 chat）把公共出口放在 `public/` 子目录而非 feature 根目录。
+# 若不识别这类入口，这些 feature 的边界规则实际上从未被检查过（存在绕过）。
+PUBLIC_DIR_CANDIDATE="public"
+
 declare -a TARGET_FEATURES=()
 declare -a FORBIDDEN_REPORTS=()
 
@@ -30,6 +34,13 @@ for feature_dir in "$FEATURES_DIR"/*; do
       public_entries+=("$candidate")
     fi
   done
+
+  # 目录式公共入口：`public/` 目录下的每个 .ts 都是该 feature 的合法跨 feature 入口。
+  if [[ -d "$feature_dir/$PUBLIC_DIR_CANDIDATE" ]]; then
+    while IFS= read -r entry_file; do
+      public_entries+=("$PUBLIC_DIR_CANDIDATE/$(basename "$entry_file" .ts)")
+    done < <(find "$feature_dir/$PUBLIC_DIR_CANDIDATE" -maxdepth 1 -type f -name "*.ts" | sort)
+  fi
 
   if [[ "${#public_entries[@]}" -eq 0 ]]; then
     continue

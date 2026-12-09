@@ -11,7 +11,10 @@ import type { PluginSettingsContribution } from "@/features/plugins/api-types";
 
 const ensureRuntimeLoaded = vi.fn(async () => {});
 const listPluginSettingsItems = vi.fn<() => readonly PluginSettingsContribution[]>(() => []);
-const forServer = vi.fn(() => ({ ensureRuntimeLoaded, listPluginSettingsItems }));
+const resolvePluginDisplayNames = vi.fn<
+  (pluginIds: readonly string[], options?: { refreshCatalog?: boolean }) => Promise<Record<string, string>>
+>(async () => ({}));
+const forServer = vi.fn(() => ({ ensureRuntimeLoaded, listPluginSettingsItems, resolvePluginDisplayNames }));
 
 vi.mock("@/features/plugins/api", () => ({
   getPluginsCapabilities: () => ({ forServer }),
@@ -35,6 +38,8 @@ describe("usePluginSettings", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     listPluginSettingsItems.mockReturnValue([]);
+    resolvePluginDisplayNames.mockReset();
+    resolvePluginDisplayNames.mockImplementation(async () => ({}));
     const { currentServerSocket } = await import("@/features/server-connection/api");
     currentServerSocket.value = "";
   });
@@ -99,6 +104,71 @@ describe("usePluginSettings", () => {
     expect(() => model.ensureLoaded()).not.toThrow();
     await nextTick();
     expect(ensureRuntimeLoaded).toHaveBeenCalledTimes(1);
+  });
+
+  it("解析到显示名时分组标题用显示名", async () => {
+    const { currentServerSocket } = await import("@/features/server-connection/api");
+    currentServerSocket.value = "srv-a";
+    listPluginSettingsItems.mockReturnValue([contribution("ai-summary", "backend")]);
+    resolvePluginDisplayNames.mockImplementation(async () => ({ "ai-summary": "AI 摘要" }));
+
+    const { usePluginSettings } = await import("./usePluginSettings");
+    const model = usePluginSettings();
+    await model.refreshDisplayNames();
+    await nextTick();
+
+    expect(model.displayNames.value).toEqual({ "ai-summary": "AI 摘要" });
+    expect(model.groups.value[0]?.displayName).toBe("AI 摘要");
+  });
+
+  it("解析不到显示名时分组标题回退插件 id", async () => {
+    const { currentServerSocket } = await import("@/features/server-connection/api");
+    currentServerSocket.value = "srv-a";
+    listPluginSettingsItems.mockReturnValue([contribution("ai-summary", "backend")]);
+
+    const { usePluginSettings } = await import("./usePluginSettings");
+    const model = usePluginSettings();
+    await model.refreshDisplayNames();
+    await nextTick();
+
+    expect(model.groups.value[0]?.displayName).toBe("ai-summary");
+  });
+
+  it("显示名解析失败只告警（标题回退插件 id）", async () => {
+    const { currentServerSocket } = await import("@/features/server-connection/api");
+    currentServerSocket.value = "srv-a";
+    listPluginSettingsItems.mockReturnValue([contribution("ai-summary", "backend")]);
+    resolvePluginDisplayNames.mockRejectedValue(new Error("boom"));
+
+    const { usePluginSettings } = await import("./usePluginSettings");
+    const model = usePluginSettings();
+
+    await expect(model.refreshDisplayNames()).resolves.toBeUndefined();
+    await nextTick();
+    expect(model.groups.value[0]?.displayName).toBe("ai-summary");
+  });
+
+  it("无当前 server 时不解析显示名", async () => {
+    const { usePluginSettings } = await import("./usePluginSettings");
+    const model = usePluginSettings();
+
+    await model.refreshDisplayNames();
+    expect(resolvePluginDisplayNames).not.toHaveBeenCalled();
+    expect(model.displayNames.value).toEqual({});
+  });
+
+  it("ensureLoaded 会顺带触发显示名解析", async () => {
+    const { currentServerSocket } = await import("@/features/server-connection/api");
+    currentServerSocket.value = "srv-a";
+    listPluginSettingsItems.mockReturnValue([contribution("ai-summary", "backend")]);
+
+    const { usePluginSettings } = await import("./usePluginSettings");
+    const model = usePluginSettings();
+    model.ensureLoaded();
+    await nextTick();
+
+    expect(resolvePluginDisplayNames).toHaveBeenCalledTimes(1);
+    expect(resolvePluginDisplayNames.mock.calls[0]?.[0]).toEqual(["ai-summary"]);
   });
 
   it("无当前 server 时 ensureLoaded 不触发加载", async () => {

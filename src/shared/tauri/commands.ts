@@ -130,6 +130,7 @@ export const TAURI_COMMANDS = {
   removeTempFile: "remove_temp_file",
   saveTempFile: "save_temp_file",
   openTempFile: "open_temp_file",
+  openTempFileFolder: "open_temp_file_folder",
 
   // channel_pins（置顶频道：本地 JSON 持久化 + 文件变更热加载）
   channelPinsGet: "channel_pins_get",

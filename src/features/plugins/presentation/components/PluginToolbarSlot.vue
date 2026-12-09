@@ -2,11 +2,11 @@
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { toast } from "@/shared/utils/toast";
-import type { PluginChatContext, ToolbarAction } from "@/features/plugins/api-types";
+import type { PluginChatContext, PluginRegisteredToolbarAction } from "@/features/plugins/api-types";
 
-const props = defineProps<{ actions: ToolbarAction[]; chatContext?: PluginChatContext }>();
+const props = defineProps<{ actions: PluginRegisteredToolbarAction[]; chatContext?: PluginChatContext }>();
 const { t } = useI18n();
-function actionName(action: ToolbarAction): string {
+function actionName(action: PluginRegisteredToolbarAction): string {
   let accessibleName: string | undefined;
   try {
     accessibleName = typeof action.ariaLabel === "function" ? action.ariaLabel() : action.ariaLabel;
@@ -16,7 +16,7 @@ function actionName(action: ToolbarAction): string {
   return (typeof accessibleName === "string" ? accessibleName.trim() : "") || labelOf(action) || t("plugin_default_title");
 }
 
-async function invokeAction(action: ToolbarAction): Promise<void> {
+async function invokeAction(action: PluginRegisteredToolbarAction): Promise<void> {
   try {
     await action.onClick(props.chatContext ?? { channelId: "" });
   } catch {
@@ -29,8 +29,19 @@ const buttons = computed(() =>
     .map((action) => ({ action, label: labelOf(action), name: actionName(action) })),
 );
 
+/**
+ * 渲染 key：工具栏动作为全局聚合，同一插件可在多个 server 各注册一条（id 相同），
+ * 因此 key 必须由「插件 + 动作 id + 宿主注册序号」唯一化，否则会触发 Vue key 冲突。
+ *
+ * @param action - 工具栏动作记录。
+ * @returns 唯一渲染 key。
+ */
+function keyOf(action: PluginRegisteredToolbarAction): string {
+  return `${action.pluginId}:${action.id}:${action.seq}`;
+}
+
 /** 入口标签：插件通常只注册图标，空白/缺失标签都按"无标签"处理。 */
-function labelOf(action: ToolbarAction): string {
+function labelOf(action: PluginRegisteredToolbarAction): string {
   return String(action.label ?? "").trim();
 }
 </script>
@@ -39,7 +50,7 @@ function labelOf(action: ToolbarAction): string {
   <span class="plugin-toolbar-slot">
     <t-button
       v-for="{ action, label, name } in buttons"
-      :key="action.id"
+      :key="keyOf(action)"
       class="plugin-toolbar-slot__btn"
       :class="{ 'plugin-toolbar-slot__btn--iconOnly': label.length === 0 }"
       size="small"

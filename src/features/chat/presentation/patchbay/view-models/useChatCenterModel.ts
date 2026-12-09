@@ -426,17 +426,37 @@ export function useChatCenterModel(deps: UseChatCenterModelDeps): ChatCenterMode
    */
   const mentionCandidates = ref<MentionCandidate[]>([]);
   const mentionMenuOpen = ref(false);
+  /**
+   * 提及候选按频道缓存：候选由 composer 按查询词本地过滤，
+   * 因此每次按键不再重打一次成员列表接口，也不会因响应乱序把旧结果写回来。
+   */
+  const mentionCandidateCache = new Map<string, MentionCandidate[]>();
+  let mentionQueryToken = 0;
 
   /**
-   * 根据当前输入查询匹配的提及候选列表。
+   * 草稿进入 @ 触发态：打开菜单并提供当前频道的完整候选列表。
+   *
+   * 具体展示哪些行由 composer 按查询词过滤；过滤后无行可展示时由 composer 关闭菜单。
+   *
+   * @param _query - 当前查询词（过滤在 composer 侧完成，这里不使用）。
+   * @returns 无返回值。
    */
-  async function handleMentionQuery(query: string): Promise<void> {
-    const all = await deps.messageComposer.listMentionCandidates(deps.currentSession.getSnapshot().currentChannelId);
-    const normalized = query.trim().toLowerCase();
-    mentionCandidates.value = normalized
-      ? all.filter((candidate) => candidate.displayName.toLowerCase().includes(normalized))
-      : all;
-    mentionMenuOpen.value = mentionCandidates.value.length > 0;
+  async function handleMentionQuery(_query: string): Promise<void> {
+    const cid = deps.currentSession.getSnapshot().currentChannelId;
+    const cached = mentionCandidateCache.get(cid);
+    if (cached) {
+      mentionCandidates.value = cached;
+      mentionMenuOpen.value = true;
+      return;
+    }
+    const token = ++mentionQueryToken;
+    const all = await deps.messageComposer.listMentionCandidates(cid);
+    // 过期响应直接丢弃：期间可能已切频道、已选中或草稿已离开触发态。
+    if (token !== mentionQueryToken) return;
+    mentionCandidateCache.set(cid, all);
+    mentionCandidates.value = all;
+    // 先备好候选再打开：否则 composer 会因「无行可展示」立刻把菜单关掉。
+    mentionMenuOpen.value = true;
   }
 
   /**
@@ -444,13 +464,15 @@ export function useChatCenterModel(deps: UseChatCenterModelDeps): ChatCenterMode
    */
   function handleSelectMention(mention: { userId: string; displayName: string; type?: "everyone" | "here" }): void {
     deps.messageComposer.addMention?.(mention);
+    mentionQueryToken += 1;
     mentionMenuOpen.value = false;
   }
 
   /**
-   * 关闭提及菜单。
+   * 关闭提及菜单（同时作废在途的候选请求，避免草稿离开触发态后菜单又弹出）。
    */
   function handleMentionMenuClose(): void {
+    mentionQueryToken += 1;
     mentionMenuOpen.value = false;
   }
 

@@ -195,6 +195,19 @@ export const SETTINGS_CATALOG: readonly SettingsCatalogEntry[] = [
   },
 ];
 
+/**
+ * 插件分组锚点值（写入分组卡片的 `data-settings-item`）。
+ *
+ * 说明：插件分组是设置页「插件设置」分区的二级目录定位目标；
+ * 锚点格式与插件项锚点同族（`plugin-group:<pluginId>`）。
+ *
+ * @param pluginId - 插件 id。
+ * @returns 锚点值（写入 `data-settings-item`）。
+ */
+export function settingsPluginGroupAnchor(pluginId: string): string {
+  return `plugin-group:${String(pluginId ?? "").trim()}`;
+}
+
 /** 锚点属性名（模板与搜索共用）。 */
 export const SETTINGS_ITEM_ATTRIBUTE = "data-settings-item";
 

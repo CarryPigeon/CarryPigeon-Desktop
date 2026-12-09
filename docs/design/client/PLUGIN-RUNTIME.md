@@ -129,6 +129,27 @@
 - **搜索**：宿主用「标题 + 说明 + 关键词 + 分区名 + 插件 id」建立索引，插件需自行本地化文案并给出中英关键词；
 - **取值**：插件设置值由插件用 `ctx.storage` 自行持久化，宿主不代管。
 
+### 5.5 发送类型注册（`ctx.messageTypes`，已实现）
+
+若插件声明 `ui` 权限，可通过 `ctx.messageTypes.register({ domain, label, domainVersion?, order?, component? })`
+把一个 domain 注册为宿主发送类型（聊天输入区的消息类型下拉项）。该服务与 `ui` 同属宿主 UI 扩展点，
+复用 `ui` 权限门控。
+
+实现要点：
+
+- **注册表**：每个 server 一份 `PluginMessageTypesRegistry`（`runtime/messageTypesRegistry.ts`，纯数据、
+  只存元数据），由 `domainRegistryStore` 投影为响应式 `messageTypes`，
+  经 `plugins/api → forServer(socket).getAvailableMessageDomains()` 供宿主下拉消费；
+- **注册三道闸**：G1 形状（`domain` 与 `label` 非空）、G2 **manifest 声明一致性**
+  （必须出现在 runtime entry 的 `providesDomains[].domain` 中）、G3 组件齐备；
+  任一不通过则拒绝注册并记警告日志，插件其余能力不受影响；
+- **组件单一来源**：最终输入组件由宿主统一写入 domain 绑定（`registry.setComposer`），
+  发送类型注册表不重复存组件——保证下拉中的 domain 一定能取到 composer，
+  不会落进「无可用输入组件」的降级分支；
+- **作用域**：归属当前 server，停用/卸载插件或切换 server 后立即从下拉消失；
+- **生命周期**：注册经 `ctx.effect` 绑定插件 fiber，fiber 销毁自动反注册；store 停用插件时另有兜底清理；
+- **v1 兼容**：v1 插件的静态 `composers` 由适配器合成等价注册（仍受 G2 约束）。
+
 ## 6. required gate（客户端行为）
 
 - 连接服务器后，若发现 required 插件未满足：

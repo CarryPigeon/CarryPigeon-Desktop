@@ -14,9 +14,13 @@ export { PerformFileUpload } from "./usecases/PerformFileUpload";
 export { RequestFileUpload } from "./usecases/RequestFileUpload";
 export {
   downloadFile,
+  resumeDownload,
   getDownloadTasks,
   getCurrentTaskId,
   clearCompletedTasks,
   destroyProgressListener,
+  openTempFile,
+  openTempFileFolder,
+  saveTempFile,
 } from "./downloadStore";
 export type { DownloadTask } from "./downloadStore";

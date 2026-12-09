@@ -252,12 +252,13 @@ fn forget_master_key() -> Result<()> {
 fn encrypt_value(key_bytes: &[u8; 32], plaintext: &str) -> Result<(String, String)> {
     let cipher =
         Aes256Gcm::new_from_slice(key_bytes).context("Failed to init chat cache cipher")?;
-    let mut nonce = [0u8; 12];
-    getrandom::fill(&mut nonce).map_err(|_| anyhow::anyhow!("Failed to generate nonce"))?;
+    let mut nonce_bytes = [0u8; 12];
+    getrandom::fill(&mut nonce_bytes).map_err(|_| anyhow::anyhow!("Failed to generate nonce"))?;
+    let nonce = Nonce::try_from(&nonce_bytes[..]).context("Failed to init chat cache nonce")?;
     let ciphertext = cipher
-        .encrypt(Nonce::from_slice(&nonce), plaintext.as_bytes())
+        .encrypt(&nonce, plaintext.as_bytes())
         .map_err(|_| anyhow::anyhow!("Failed to encrypt chat cache value"))?;
-    Ok((hex::encode(nonce), hex::encode(ciphertext)))
+    Ok((hex::encode(nonce_bytes), hex::encode(ciphertext)))
 }
 
 fn decrypt_value(key_bytes: &[u8; 32], nonce_hex: &str, value_hex: &str) -> Result<String> {
@@ -271,8 +272,9 @@ fn decrypt_value(key_bytes: &[u8; 32], nonce_hex: &str, value_hex: &str) -> Resu
         ));
     }
     let value_bytes = hex::decode(value_hex).context("Invalid chat cache ciphertext")?;
+    let nonce = Nonce::try_from(nonce_bytes.as_slice()).context("Invalid chat cache nonce")?;
     let plaintext = cipher
-        .decrypt(Nonce::from_slice(&nonce_bytes), value_bytes.as_ref())
+        .decrypt(&nonce, value_bytes.as_ref())
         .map_err(|_| anyhow::anyhow!("Failed to decrypt chat cache value"))?;
     String::from_utf8(plaintext).context("Invalid utf-8 chat cache value")
 }
