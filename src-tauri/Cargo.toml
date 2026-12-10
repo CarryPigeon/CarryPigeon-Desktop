@@ -50,7 +50,10 @@ bytes = "1"
 
 # json解析
 serde = "1.0.228"
-serde_json = "1.0.145"
+# 1.0.157 起修复 RUSTSEC-2026-0649 / 0650 / 0659：
+# RawValue 从 Map 反序列化时跳过 JSON 校验、解析不可信输入可致栈溢出、
+# bool 类型 map key 反序列化产生非 UTF-8 错误信息（未定义行为）。
+serde_json = "1.0.157"
 
 # 数据库orm
 # 关闭默认特性：sea-orm 的 default 会启用 with-chrono / with-time / with-uuid /
@@ -84,7 +87,10 @@ tokio-native-tls = "0.3.1"
 # 48.0.5 起修复 RUSTSEC-2026-0325 / 0326 / 0327（wasmtime GC 与 component 回调缺陷）
 # 48.0.6 起修复 RUSTSEC-2026-0353 ~ 0364（component-model / async 相关 panic 与资源限制缺陷）
 # 48.0.7 起修复 RUSTSEC-2026-0378 / 0379（component-model stream 类型混淆与 aarch64 Cranelift br_table 缺陷）
-wasmtime = { version = "51.0.0", features = ["component-model"] }
+# 51.0.1 起修复 RUSTSEC-2026-0633 / 0634 / 0636 / 0637 / 0638 / 0639 / 0640 / 0641 / 0642 / 0643 /
+# 0645 / 0646 / 0648（共 13 个 wasmtime 安全公告：component 实例化内存破坏、Cranelift 偏移溢出、
+# fuel 放大、bulk memory 缺 Spectre 防护、跨线程重入栈溢出等）。
+wasmtime = { version = "51.0.1", features = ["component-model"] }
 hex = "0.4.3"
 getrandom = "0.4.2"
 

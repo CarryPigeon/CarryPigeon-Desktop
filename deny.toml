@@ -18,7 +18,18 @@ allow = [
     "Unlicense",
     "Zlib",
     "bzip2-1.0.6",
-    "zlib-acknowledgement",
+]
+
+# opus-wave 3.0.1 的 manifest 只声明了 license-file = "COPYING"，没有 SPDX license 表达式，
+# cargo-deny 因此报 no-license-field。COPYING 是 Opus 参考实现的 BSD-3-Clause 许可文本
+# （BSD-3-Clause 已在 allow 列表中），这里用 clarify 显式标注。
+# hash 是 cargo-deny 对归一化（CRLF -> LF）许可文本的 XxHash32；
+# 若上游升级版本导致许可文本变化，该条目会失效并重新告警，需重新核对。
+[[licenses.clarify]]
+crate = "opus-wave"
+expression = "BSD-3-Clause"
+license-files = [
+    { path = "COPYING", hash = 0x88243e22 },
 ]
 
 [bans]
@@ -38,6 +49,11 @@ unknown-git = "warn"
 # 2026-12-01 更新：webrtc 0.17 → 0.21（rtc 0.21 栈）后，旧 dtls / webrtc-util 链路退出依赖图：
 # pin-utils（RUSTSEC-2026-0441）、curve25519-dalek 4.x（RUSTSEC-2026-0620）、
 # crypto-bigint 0.5.x（RUSTSEC-2026-0387）均已不再出现，对应忽略项一并删除（避免 advisory-not-detected 噪音）。
+# 2026-12-10 更新：serde_json 1.0.151 -> 1.0.157 修复 RUSTSEC-2026-0649 / 0650 / 0659
+# （RawValue 反序列化跳过 JSON 校验、解析栈溢出、bool map key 非 UTF-8 错误信息）；
+# wasmtime 51.0.0 -> 51.0.1 修复 RUSTSEC-2026-0633 / 0634 / 0636 / 0637 / 0638 / 0639 /
+# 0640 / 0641 / 0642 / 0643 / 0645 / 0646 / 0648（13 个 wasmtime 安全公告）。
+# 两者均为真实升级，无需忽略。
 # 同日：RUSTSEC-2026-0543（chrono 停止维护）不按忽略处理，而是关闭 sea-orm 默认特性
 # （with-chrono / with-time / with-uuid / with-rust_decimal / with-json）把 chrono 从依赖图中移除 ——
 # 本仓只用 SeaORM 原生 SQL（Statement / Value / QueryResult），不做实体类型映射，这些特性没有使用者
