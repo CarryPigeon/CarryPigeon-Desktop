@@ -30,7 +30,8 @@ import channelInfoSource from "@/features/chat/presentation/channel-info/Channel
 import governanceShellSource from "@/features/chat/room-governance/presentation/components/GovernancePageShell.vue?raw";
 import userInfoSource from "@/features/account/profile/presentation/pages/UserInfoPage.vue?raw";
 import requiredSetupSource from "@/features/account/auth-flow/presentation/pages/RequiredSetupPage.vue?raw";
-import loginSource from "@/features/account/auth-flow/presentation/pages/LoginPage.vue?raw";
+import serverLoginSurfaceSource from "@/features/server-login/presentation/components/ServerLoginSurface.vue?raw";
+import serverLoginStylesSource from "@/features/server-login/presentation/styles/_server-login.scss?raw";
 import registerSource from "@/features/account/auth-flow/presentation/pages/RegisterPage.vue?raw";
 
 /** 取源码中某选择器的第一条规则声明体。 */
@@ -103,6 +104,12 @@ describe("无缝工作台骨架契约", () => {
     expect(fileRow).not.toMatch(/border-bottom\s*:/);
   });
 
+  it("服务器登录面板沿用工作台骨架（共享样式文件声明 cp-workspace）", () => {
+    expect(serverLoginSurfaceSource).toContain('@use "../styles/server-login" as *;');
+    expect(serverLoginStylesSource).toContain("@include cp-workspace");
+    expect(serverLoginStylesSource).not.toContain("@include cp-glass-panel");
+  });
+
   it("所有主窗口页面使用 cp-workspace，不再保留页面级玻璃面板", () => {
     for (const source of [
       settingsSource,
@@ -118,7 +125,6 @@ describe("无缝工作台骨架契约", () => {
       governanceShellSource,
       userInfoSource,
       requiredSetupSource,
-      loginSource,
       registerSource,
     ]) {
       expectWorkspace(source);

@@ -9,6 +9,7 @@ import type { CurrentUser, CurrentUserProfilePatch, CurrentUserTrustLevel } from
 import type { UpdateUserProfileInput } from "./profile/domain/types/UserTypes";
 import type {
   AuthRequiredSetupOutcome,
+  AuthSignInOutcome,
   RevokeTokenOutcome,
   SendVerificationCodeOutcome,
 } from "./auth-flow/api";
@@ -115,6 +116,24 @@ export type AccountServerCapabilities = {
    */
   sendVerificationCode(email: string, purpose: EmailCodePurpose): Promise<SendVerificationCodeOutcome>;
   changePassword(password: string, code: string): Promise<void>;
+
+  /**
+   * 使用邮箱验证码登录当前绑定的服务器。
+   *
+   * @param email - 登录邮箱。
+   * @param code - 邮箱验证码。
+   * @returns 显式登录结果；成功后本地会话与当前用户快照已同步写入。
+   */
+  signInWithEmailCode(email: string, code: string): Promise<AuthSignInOutcome>;
+
+  /**
+   * 使用用户名密码登录当前绑定的服务器。
+   *
+   * @param username - 用户名。
+   * @param password - 密码。
+   * @returns 显式登录结果；成功后本地会话与当前用户快照已同步写入。
+   */
+  signInWithPassword(username: string, password: string): Promise<AuthSignInOutcome>;
 
   /**
    * 检查当前服务器 required 插件是否已满足。

@@ -4,19 +4,23 @@
  */
 import { ref } from "vue";
 
-export type StartupPhase = 'initializing' | 'ready' | 'failed';
+export type StartupPhase = "initializing" | "server_login" | "ready" | "failed";
 
-let resolve: ((phase: StartupPhase) => void) | null = null;
+/**
+ * 当前启动阶段。
+ *
+ * 说明：使用响应式状态而非一次性 Promise——启动流程需要支持
+ * `initializing → server_login → ready` 的多段推进（服务器登录在启动窗口内完成）。
+ */
+export const startupPhase = ref<StartupPhase>("initializing");
 
-export const startupPromise = new Promise<StartupPhase>((r) => {
-  resolve = r;
-});
-
-export function resolveStartup(phase: StartupPhase): void {
-  if (resolve) {
-    resolve(phase);
-    resolve = null;
-  }
+/**
+ * 推进启动阶段。
+ *
+ * @param phase - 目标启动阶段。
+ */
+export function setStartupPhase(phase: StartupPhase): void {
+  startupPhase.value = phase;
 }
 
 /**

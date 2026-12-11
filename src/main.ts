@@ -39,7 +39,8 @@ import {
 } from "@/app/bootstrap/trayIntegration";
 import { checkForUpdateSilently } from "@/shared/updater/checkUpdate";
 
-import { resolveStartup, setStartupPhaseLabel } from '@/app/bootstrap/startupState';
+import { setStartupPhase, setStartupPhaseLabel } from '@/app/bootstrap/startupState';
+import { setServerLoginStageRequest } from '@/app/bootstrap/serverLoginStage';
 import { getMemoryMonitor, destroyMemoryMonitor } from "@/shared/monitoring/memoryMonitor";
 import { isPerformanceMonitoringEnabled } from "@/shared/config/performance";
 
@@ -99,7 +100,7 @@ async function startMainWindowRuntimes(): Promise<boolean> {
   } catch (e) {
     logger.error("Action: api_main_start_runtime_failed", { error: String(e) });
     releaseMainWindowRuntimes();
-    resolveStartup('failed');
+    setStartupPhase('failed');
     return false;
   }
 
@@ -162,8 +163,18 @@ if (!isSubWindow && hasTauriRuntime) {
     if (ok) {
       setStartupPhaseLabel("startup_phase_connect");
       ensureInitialServerSelection();
-      await restoreStartupSession(router);
-      resolveStartup('ready');
+      const outcome = await restoreStartupSession(router);
+      if (outcome.kind === "server_login_required") {
+        // 需要登录：启动窗口切到「服务器登录」阶段，由用户在本窗口内完成流程。
+        setServerLoginStageRequest({
+          reason: outcome.reason,
+          serverSocket: outcome.serverSocket,
+        });
+        setStartupPhaseLabel("startup_phase_server_login");
+        setStartupPhase("server_login");
+      } else {
+        setStartupPhase("ready");
+      }
       if (isPerformanceMonitoringEnabled()) {
         const durationMs = Math.round(performance.now() - performance.timeOrigin);
         logger.info("Action: api_app_startup_ready", { duration_ms: durationMs });
@@ -194,10 +205,10 @@ if (!isSubWindow && hasTauriRuntime) {
 } else if (!isSubWindow) {
   // 无 Tauri runtime（纯前端 dev 模式）：恢复已持久化的当前服务器后标记就绪。
   ensureInitialServerSelection();
-  resolveStartup('ready');
+  setStartupPhase("ready");
 } else {
   // 子窗口（如截图遮罩、popover 等）：无需主窗口运行时，立即标记就绪以渲染 UI
-  resolveStartup('ready');
+  setStartupPhase("ready");
 }
 
 // 启动内存监控（延迟启动，避免干扰首帧渲染和关键启动流程）

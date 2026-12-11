@@ -344,7 +344,7 @@ function handleRemove(): void {
   removeServerById(rack.id);
   logger.info("Action: servers_server_removed", { id: rack.id, socket: rack.serverSocket });
   if (serverRacks.value.length === 0) {
-    void router.replace("/login");
+    void router.replace("/server-login");
     return;
   }
   const current = serverRacks.value.find((item) => item.serverSocket === activeSocket.value);
@@ -390,7 +390,7 @@ async function handleLogout(): Promise<void> {
 
   showLogoutConfirm.value = false;
   if (outcome.activeSessionCleared) {
-    void router.replace("/login");
+    void router.replace("/server-login");
     return;
   }
   toast.success(t("servers_logout_done"));
@@ -404,7 +404,7 @@ async function handleLogout(): Promise<void> {
 async function handleClearWorkspace(): Promise<void> {
   await clearCurrentWorkspaceLocalData();
   if (!clearError.value) {
-    void router.replace("/login");
+    void router.replace("/server-login");
   }
 }
 

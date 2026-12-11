@@ -52,6 +52,12 @@ export function createAccountCapabilities(): AccountCapabilities {
         changePassword(password, code) {
           return authServer.changePassword(password, code);
         },
+        signInWithEmailCode(email, code) {
+          return authServer.signInWithEmailCode(email, code);
+        },
+        signInWithPassword(username, password) {
+          return authServer.signInWithPassword(username, password);
+        },
         checkRequiredSetup() {
           return authServer.checkRequiredSetup();
         },

@@ -1,0 +1,480 @@
+/* 样式：服务器登录面板｜规格：无缝工作台——整页一张共享玻璃面（cp-workspace），向导内容为玻璃面上的透明居中列 */
+/* 说明：本文件由「面板外壳」与三个步骤组件通过 @use 引入，保证 scoped 样式在各自组件内生效。 */
+
+@use "@/styles/ui" as *;
+
+/* 页面骨架 */
+.cp-login {
+  @include cp-workspace;
+}
+
+/* 启动态：嵌在启动窗口里，不重复画玻璃面 */
+.cp-login--startup {
+  @include cp-workspace(0px);
+
+  &::before {
+    display: none;
+  }
+}
+
+/* 控制台头：品牌行 */
+.cp-login__console {
+  @include cp-console;
+}
+
+/* Brand cluster */
+.cp-login__brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+/* Brand mark */
+.cp-login__brandMark {
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  border: 1px solid var(--cp-highlight-border);
+  background:
+    radial-gradient(9px 9px at 30% 35%, color-mix(in oklab, var(--cp-accent) 86%, transparent), transparent 60%),
+    radial-gradient(11px 11px at 68% 60%, color-mix(in oklab, var(--cp-accent-2) 84%, transparent), transparent 60%),
+    color-mix(in oklab, var(--cp-panel-solid) 72%, var(--cp-bg));
+  box-shadow: var(--cp-elev-1, var(--cp-shadow-soft));
+}
+
+/* Brand name */
+.cp-login__brandName {
+  @include cp-console-title;
+}
+
+/* Brand subtitle */
+.cp-login__brandSub {
+  @include cp-console-sub;
+
+  margin-top: 2px;
+}
+
+/* 居中容器 */
+.cp-login__center {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 向导列 */
+.cp-login__shell {
+  width: min(640px, 100%);
+  margin: auto;
+  padding: 12px 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--cp-page-gap);
+}
+
+/* 启动态原因提示 */
+.cp-login__reason {
+  @include cp-inline-status(info);
+
+  font-size: 12.5px;
+}
+
+/* Panel title */
+.cp-login__panelTitle {
+  @include cp-section-title;
+}
+
+/* Panel subtitle */
+.cp-login__panelSub {
+  margin-top: 6px;
+  font-size: 12.5px;
+  color: var(--cp-text-muted);
+}
+
+/* Section title */
+.cp-login__sectionTitle {
+  margin-top: 16px;
+  @include cp-section-title;
+}
+
+/* Server info confirm card */
+.cp-login__serverInfo {
+  @include cp-card;
+
+  margin-top: 14px;
+  padding: 14px;
+  background: var(--cp-panel-muted);
+}
+
+/* Server info header */
+.cp-login__serverInfoHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+/* Server info name */
+.cp-login__serverInfoName {
+  font-family: var(--cp-font-display);
+  font-weight: 800;
+  font-size: 16px;
+  color: var(--cp-text);
+}
+
+/* Server info id row */
+.cp-login__serverInfoId {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* Server info api version */
+.cp-login__serverInfoApi {
+  font-family: var(--cp-font-mono);
+  font-size: 12px;
+  color: var(--cp-text-muted);
+}
+
+/* Server info brief */
+.cp-login__serverInfoBrief {
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--cp-text-muted);
+  line-height: 1.5;
+}
+
+/* Server info required plugins */
+.cp-login__serverInfoPlugins {
+  margin-top: 12px;
+}
+
+/* Server info tags */
+.cp-login__serverInfoTags {
+  margin-top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Confirm line */
+.cp-login__confirmLine {
+  margin-top: 12px;
+  font-size: 12px;
+  color: var(--cp-text);
+}
+
+/* Empty state */
+.cp-login__empty {
+  margin-top: 12px;
+  border: 1px dashed var(--cp-border);
+  background: var(--cp-panel-muted);
+  border-radius: var(--cp-radius-card);
+  padding: 14px;
+  font-size: 12px;
+  color: var(--cp-text-muted);
+}
+
+/* Blocked hint */
+.cp-login__hint {
+  @include cp-inline-status(warn);
+
+  margin-top: 12px;
+}
+
+/* Footer row */
+.cp-login__footRow {
+  margin-top: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+/* Mono title */
+.cp-login__monoTitle {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cp-text-muted);
+}
+
+/* Muted text */
+.cp-login__muted {
+  font-size: 12px;
+  color: var(--cp-text-muted);
+}
+
+/* Field wrapper */
+.cp-login__field {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Field label */
+.cp-login__fieldLabel {
+  margin-bottom: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--cp-text-muted);
+}
+
+/* Field hint row */
+.cp-login__fieldHint {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* Mini connect button */
+.cp-login__miniBtn {
+  @include cp-pill-button;
+
+  border-color: color-mix(in oklab, var(--cp-accent) 40%, var(--cp-border));
+  background: var(--cp-accent-soft);
+  color: var(--cp-text);
+}
+
+.cp-login__miniBtn:hover:enabled {
+  border-color: color-mix(in oklab, var(--cp-accent) 58%, var(--cp-border));
+  background: color-mix(in oklab, var(--cp-accent) 20%, transparent);
+}
+
+/* 服务器目录快捷入口 */
+.cp-login__serverList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cp-login__serverItem {
+  @include cp-pill-button;
+
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+}
+
+.cp-login__serverName {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--cp-text);
+}
+
+.cp-login__serverSocket {
+  font-family: var(--cp-font-mono);
+  font-size: 11px;
+  color: var(--cp-text-muted);
+}
+
+/* Form wrapper */
+.cp-login__form {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Form row */
+.cp-login__formRow {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Register row */
+.cp-login__registerRow {
+  text-align: center;
+  align-items: center;
+}
+
+/* 登录方式分段控件 */
+.cp-login__methodTabs {
+  @include cp-segmented;
+
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: 4px 0 10px;
+}
+
+.cp-login__methodTab {
+  @include cp-segmented-item;
+
+  text-align: center;
+}
+
+/* Code row */
+.cp-login__codeRow {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  align-items: center;
+}
+
+/* Send code button */
+.cp-login__sendBtn {
+  @include cp-pill-button;
+
+  height: var(--cp-field-height);
+  min-width: 128px;
+  white-space: nowrap;
+}
+
+/* Primary sign-in / next button */
+.cp-login__primary {
+  @include cp-pill-button(primary);
+
+  min-height: var(--cp-field-height);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Ghost navigation button */
+.cp-login__ghost {
+  @include cp-pill-button;
+
+  color: var(--cp-text-muted);
+}
+
+/* Banner */
+.cp-login__banner {
+  @include cp-inline-status(info);
+
+  margin-top: 12px;
+}
+
+.cp-login__banner--error {
+  @include cp-inline-status(danger);
+}
+
+/* Required item list */
+.cp-required__list {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: var(--cp-page-gap);
+}
+
+/* Required item card */
+.cp-required__item {
+  @include cp-card;
+
+  padding: 14px;
+}
+
+.cp-required__item[data-ok="true"] {
+  border-color: color-mix(in oklab, var(--cp-accent) 24%, var(--cp-border));
+}
+
+/* Required item header */
+.cp-required__itemHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* Required item header left */
+.cp-required__itemLeft {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* Required item name */
+.cp-required__itemName {
+  font-family: var(--cp-font-display);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  font-size: 16px;
+  color: var(--cp-text);
+}
+
+/* Required item meta row */
+.cp-required__itemMeta {
+  margin-top: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* Required item mini meta */
+.cp-required__mini {
+  font-family: var(--cp-font-mono);
+  font-size: 12px;
+  color: var(--cp-text-muted);
+}
+
+/* Required item badges */
+.cp-required__itemBadges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+/* Required item description */
+.cp-required__itemDesc {
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--cp-text-muted);
+  line-height: 1.4;
+}
+
+/* Required item actions */
+.cp-required__itemActions {
+  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+/* Required item button */
+.cp-required__btn {
+  @include cp-pill-button;
+}
+
+/* 安装/启用必装插件属于“开启”语义 */
+.cp-required__btn.primary {
+  border-color: color-mix(in oklab, var(--cp-accent) 40%, var(--cp-border));
+  background: var(--cp-accent-soft);
+}
+
+.cp-required__btn.primary:hover:enabled {
+  border-color: color-mix(in oklab, var(--cp-accent) 58%, var(--cp-border));
+  background: color-mix(in oklab, var(--cp-accent) 20%, transparent);
+}
+
+.cp-login__miniBtn:focus-visible,
+.cp-login__sendBtn:focus-visible,
+.cp-login__primary:focus-visible,
+.cp-login__ghost:focus-visible,
+.cp-required__btn:focus-visible {
+  outline: 2px solid var(--cp-highlight-border-strong);
+  outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+  .cp-login__shell {
+    padding: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cp-login__miniBtn,
+  .cp-login__sendBtn,
+  .cp-login__primary,
+  .cp-login__ghost,
+  .cp-required__btn {
+    transition: none !important;
+  }
+}

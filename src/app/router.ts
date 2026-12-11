@@ -1,11 +1,16 @@
 import { createRouter, createWebHistory } from 'vue-router';
-import { LoginPage, RegisterPage, RequiredSetupPage, UserInfoPage } from '@/features/account/routes';
+import { RegisterPage, RequiredSetupPage, UserInfoPage } from '@/features/account/routes';
+import { ServerLoginRoute } from '@/features/server-login/routes';
 import { ChatMainPage, ChannelInfoPage, ChannelMembersPage, JoinApplicationsPage, ChannelBansPage, ChannelAuditLogsPage } from '@/features/chat/public/routes';
 import { PluginCenterPage, DomainCatalogPage, PluginDetailPage } from '@/features/plugins/routes';
 import { SettingsPage, EmojiManagePage } from '@/features/settings/routes';
 import { ServerManagerPage } from '@/features/server-connection/routes';
 import { FileManagerPage } from '@/features/files/routes';
 import { aboutRoutes } from '@/features/about/routes';
+import { clearServerLoginStageRequest, serverLoginStageRequest } from '@/app/bootstrap/serverLoginStage';
+import { resolveServerLoginGuard } from '@/app/bootstrap/serverLoginGuard';
+import { getServerConnectionCapabilities } from '@/features/server-connection/api';
+import { readAuthSession } from '@/shared/utils/localState';
 
 // 子窗口/低频页面使用动态导入，减少首屏 JS 体积
 const SavedMessagesPage = () => import('@/features/chat/message-flow/bookmark/presentation/SavedMessagesPage.vue');
@@ -22,7 +27,8 @@ const router = createRouter({
     { path: '/', redirect: '/chat' },
     // 核心页面 —— 较快展示
     { path: '/chat', component: ChatMainPage, name: 'chat' },
-    { path: '/login', component: LoginPage, name: 'login' },
+    { path: '/login', component: ServerLoginRoute, name: 'login' },
+    { path: '/server-login', component: ServerLoginRoute, name: 'server-login' },
     { path: '/register', component: RegisterPage, name: 'register' },
     { path: '/required-setup', component: RequiredSetupPage, name: 'required-setup' },
     { path: '/user-info', component: UserInfoPage, name: 'user-info' },
@@ -51,6 +57,28 @@ const router = createRouter({
     // catch-all 兜底
     { path: '/:pathMatch(.*)*', redirect: '/chat' },
   ],
+});
+
+/**
+ * 登录待办守卫。
+ *
+ * 背景：启动阶段跳转到服务器管理 / 插件中心后，用户可能直接回到聊天页，
+ * 而此时还没有任何有效会话——会出现「进了应用却无法登录」的死角。
+ *
+ * 规则：启动阶段的服务器登录尚未完成、且当前服务器没有本地会话时，
+ * 进入聊天页一律改道到服务器登录页。
+ */
+router.beforeEach((to) => {
+  const pending = Boolean(serverLoginStageRequest.value);
+  const socket = getServerConnectionCapabilities().workspace.readSocket();
+  const accessToken = socket ? String(readAuthSession(socket)?.accessToken ?? "").trim() : "";
+  const decision = resolveServerLoginGuard(to.path, pending, Boolean(accessToken));
+  if (decision === true) {
+    // 已经登录（例如刚走完注册流程）：清掉待办标记，放行。
+    if (pending && accessToken) clearServerLoginStageRequest();
+    return true;
+  }
+  return decision;
 });
 
 export { router };
