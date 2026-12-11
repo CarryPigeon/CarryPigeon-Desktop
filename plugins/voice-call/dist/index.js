@@ -1,5 +1,5 @@
 import { Fragment, Icon, MessagePlugin, Transition, computed, createBlock, createCommentVNode, createElementBlock, createElementVNode, createTextVNode, createVNode, defineComponent, h, normalizeClass, normalizeStyle, onMounted, onScopeDispose, onUnmounted, openBlock, readonly, ref, renderList, toDisplayString, unref, watch, withCtx, withModifiers } from "/vendor/vendor.mjs";
-//#region plugins/voice-call/src/shared/callFeedback.ts
+// plugins/voice-call/src/shared/callFeedback.ts
 function getCallEntry(kind, context) {
 	const roomId = context?.channelId;
 	if (!roomId?.trim()) return { error: "voice_call_no_channel" };
@@ -28,8 +28,7 @@ function callFailureKey(error, medium = "audio") {
 	if (/signaling|VOICE_CALL_PEER_CONNECTION_FAILED|VOICE_CALL_ICE_FAILED|WebRTC not initialized|sfu_connection_failed/i.test(message)) return "voice_call_connection_error";
 	return medium === "camera" ? "voice_call_video_failed" : medium === "screen" ? "voice_call_screen_failed" : "voice_call_operation_failed";
 }
-//#endregion
-//#region plugins/voice-call/src/i18n/messages.ts
+// plugins/voice-call/src/i18n/messages.ts
 var voiceCallMessages = {
 	zh_cn: {
 		"voice_call": "语音通话",
@@ -148,8 +147,7 @@ var voiceCallMessages = {
 		"voiceCall.start": "Start Call"
 	}
 };
-//#endregion
-//#region plugins/voice-call/src/host/bridge.ts
+// plugins/voice-call/src/host/bridge.ts
 var ctx = null;
 function bindContext(c) {
 	ctx = c;
@@ -173,8 +171,7 @@ function onVoiceCallEvent(event, handler) {
 	if (!c.ipc) throw new Error("host.ipc not available");
 	return c.ipc.onEvent(event, handler);
 }
-//#endregion
-//#region plugins/voice-call/src/i18n/index.ts
+// plugins/voice-call/src/i18n/index.ts
 /** 按指定语言查词，兼容旧宿主语言码与具名插值。 */
 function translate(lang, key, params) {
 	let str = voiceCallMessages[/^en(?:[-_]|$)/i.test(lang?.trim() ?? "") ? "en_us" : "zh_cn"]?.[key] ?? key;
@@ -216,13 +213,11 @@ var manifest_default = {
 		}
 	} }
 };
-//#endregion
-//#region plugins/voice-call/src/manifest.ts
+// plugins/voice-call/src/manifest.ts
 var voiceCallManifest = manifest_default;
 manifest_default.pluginId;
 manifest_default.version;
-//#endregion
-//#region plugins/voice-call/src/shared/logger.ts
+// plugins/voice-call/src/shared/logger.ts
 function createLogger(name) {
 	const prefix = `[voice-call:${name}]`;
 	return {
@@ -232,8 +227,7 @@ function createLogger(name) {
 		error: (message, payload) => console.error(prefix, message, payload ?? "")
 	};
 }
-//#endregion
-//#region plugins/voice-call/src/composables/useRingtone.ts
+// plugins/voice-call/src/composables/useRingtone.ts
 /**
 * @fileoverview useRingtone.ts
 * @description 语音通话来电/拨号铃声：使用 WebAudio 合成短促「铃—铃—铃」循环，
@@ -365,8 +359,7 @@ function useRingtone() {
 		setAudioElement
 	};
 }
-//#endregion
-//#region plugins/voice-call/src/composables/useVoiceCall.ts
+// plugins/voice-call/src/composables/useVoiceCall.ts
 function useVoiceCall(options) {
 	const { statePort, roomId, userId } = options;
 	const callState = ref("idle");
@@ -710,8 +703,7 @@ function useVoiceCall(options) {
 		setRingtoneAudio: ringtone.setAudioElement
 	};
 }
-//#endregion
-//#region plugins/voice-call/src/composables/useVideoCall.ts
+// plugins/voice-call/src/composables/useVideoCall.ts
 var STUN_SERVERS = [{ urls: "stun:stun.l.google.com:19302" }];
 var logger$1 = createLogger("VideoCall");
 function useVideoCall(initialSessionId) {
@@ -845,9 +837,7 @@ function useVideoCall(initialSessionId) {
 					if (pc.currentRemoteDescription) break;
 					await pc.setRemoteDescription(new RTCSessionDescription(event.payload));
 					break;
-				case "ice_candidate":
-					await pc.addIceCandidate(event.payload);
-					break;
+				case "ice_candidate": await pc.addIceCandidate(event.payload);
 			}
 		});
 	}
@@ -882,8 +872,7 @@ function useVideoCall(initialSessionId) {
 		setSessionId
 	};
 }
-//#endregion
-//#region plugins/voice-call/src/composables/useScreenShare.ts
+// plugins/voice-call/src/composables/useScreenShare.ts
 function useScreenShare(getSessionId) {
 	const isSharing = ref(false);
 	let originalVideoTrack = null;
@@ -967,8 +956,7 @@ function useScreenShare(getSessionId) {
 		cleanup
 	};
 }
-//#endregion
-//#region src/shared/ui/icons/lucide-sprite.ts
+// src/shared/ui/icons/lucide-sprite.ts
 /**
 * @fileoverview AppIcon 内置 SVG 路径表（lucide-sprite.ts）。
 * @description 应用内所有图标的自绘真源：stroke-only 线性图标，统一
@@ -1060,8 +1048,7 @@ var LUCIDE_SPRITE = {
 	plug: "<path d=\"M12 22v-5\" /><path d=\"M15 8V2\" /><path d=\"M17 8a1 1 0 0 1 1 1v4a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1z\" /><path d=\"M9 8V2\" />",
 	"grip-vertical": "<circle cx=\"9\" cy=\"12\" r=\"1\" /><circle cx=\"9\" cy=\"5\" r=\"1\" /><circle cx=\"9\" cy=\"19\" r=\"1\" /><circle cx=\"15\" cy=\"12\" r=\"1\" /><circle cx=\"15\" cy=\"5\" r=\"1\" /><circle cx=\"15\" cy=\"19\" r=\"1\" />"
 };
-//#endregion
-//#region src/shared/ui/AppIcon.vue?vue&type=script&setup=true&lang.ts
+// src/shared/ui/AppIcon.vue?vue&type=script&setup=true&lang.ts
 var _hoisted_1$8 = [
 	"width",
 	"height",
@@ -1116,18 +1103,15 @@ var AppIcon_vue_vue_type_script_setup_true_lang_default = /*@__PURE__*/ defineCo
 		};
 	}
 });
-//#endregion
-//#region \0plugin-vue:export-helper
+// \0plugin-vue:export-helper
 var _plugin_vue_export_helper_default = (sfc, props) => {
 	const target = sfc.__vccOpts || sfc;
 	for (const [key, val] of props) target[key] = val;
 	return target;
 };
-//#endregion
-//#region src/shared/ui/AppIcon.vue
+// src/shared/ui/AppIcon.vue
 var AppIcon_default = /*#__PURE__*/ _plugin_vue_export_helper_default(AppIcon_vue_vue_type_script_setup_true_lang_default, [["__scopeId", "data-v-ad0ed955"]]);
-//#endregion
-//#region plugins/voice-call/src/components/VoiceCallBanner.vue?vue&type=script&setup=true&lang.ts
+// plugins/voice-call/src/components/VoiceCallBanner.vue?vue&type=script&setup=true&lang.ts
 var _hoisted_1$7 = {
 	key: 0,
 	class: "voice-call-banner"
@@ -1140,8 +1124,7 @@ var _hoisted_5$2 = {
 	class: "voice-call-banner__countdown"
 };
 var _hoisted_6$2 = { class: "voice-call-banner__actions" };
-//#endregion
-//#region plugins/voice-call/src/components/VoiceCallBanner.vue
+// plugins/voice-call/src/components/VoiceCallBanner.vue
 var VoiceCallBanner_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ defineComponent({
 	__name: "VoiceCallBanner",
 	props: {
@@ -1172,16 +1155,14 @@ var VoiceCallBanner_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/*
 		};
 	}
 }), [["__scopeId", "data-v-af3757b0"]]);
-//#endregion
-//#region plugins/voice-call/src/components/AvatarBadge.vue?vue&type=script&setup=true&lang.ts
+// plugins/voice-call/src/components/AvatarBadge.vue?vue&type=script&setup=true&lang.ts
 var _hoisted_1$6 = ["title"];
 var _hoisted_2$4 = ["src", "alt"];
 var _hoisted_3$4 = {
 	key: 1,
 	class: "cp-avatar__inner"
 };
-//#endregion
-//#region plugins/voice-call/src/components/AvatarBadge.vue
+// plugins/voice-call/src/components/AvatarBadge.vue
 var AvatarBadge_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ defineComponent({
 	__name: "AvatarBadge",
 	props: {
@@ -1241,16 +1222,14 @@ var AvatarBadge_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__
 		};
 	}
 }), [["__scopeId", "data-v-93701517"]]);
-//#endregion
-//#region plugins/voice-call/src/components/SelfPreviewTile.vue?vue&type=script&setup=true&lang.ts
+// plugins/voice-call/src/components/SelfPreviewTile.vue?vue&type=script&setup=true&lang.ts
 var _hoisted_1$5 = { class: "cp-self-preview" };
 var _hoisted_2$3 = ["srcObject"];
 var _hoisted_3$3 = {
 	key: 1,
 	class: "cp-self-preview__placeholder"
 };
-//#endregion
-//#region plugins/voice-call/src/components/SelfPreviewTile.vue
+// plugins/voice-call/src/components/SelfPreviewTile.vue
 var SelfPreviewTile_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ defineComponent({
 	__name: "SelfPreviewTile",
 	props: {
@@ -1269,16 +1248,14 @@ var SelfPreviewTile_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/*
 		};
 	}
 }), [["__scopeId", "data-v-2bed6873"]]);
-//#endregion
-//#region plugins/voice-call/src/components/RemoteVideoTile.vue?vue&type=script&setup=true&lang.ts
+// plugins/voice-call/src/components/RemoteVideoTile.vue?vue&type=script&setup=true&lang.ts
 var _hoisted_1$4 = { class: "cp-remote-tile" };
 var _hoisted_2$2 = ["srcObject"];
 var _hoisted_3$2 = {
 	key: 1,
 	class: "cp-remote-tile__placeholder"
 };
-//#endregion
-//#region plugins/voice-call/src/components/RemoteVideoTile.vue
+// plugins/voice-call/src/components/RemoteVideoTile.vue
 var RemoteVideoTile_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ defineComponent({
 	__name: "RemoteVideoTile",
 	props: { stream: {} },
@@ -1293,11 +1270,9 @@ var RemoteVideoTile_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/*
 		};
 	}
 }), [["__scopeId", "data-v-6cfef0f5"]]);
-//#endregion
-//#region plugins/voice-call/src/components/VideoGrid.vue?vue&type=script&setup=true&lang.ts
+// plugins/voice-call/src/components/VideoGrid.vue?vue&type=script&setup=true&lang.ts
 var _hoisted_1$3 = { class: "cp-video-grid" };
-//#endregion
-//#region plugins/voice-call/src/components/VideoGrid.vue
+// plugins/voice-call/src/components/VideoGrid.vue
 var VideoGrid_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ defineComponent({
 	__name: "VideoGrid",
 	props: {
@@ -1313,8 +1288,7 @@ var VideoGrid_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PU
 		};
 	}
 }), [["__scopeId", "data-v-92301184"]]);
-//#endregion
-//#region plugins/voice-call/src/components/VoiceCallPanel.vue?vue&type=script&setup=true&lang.ts
+// plugins/voice-call/src/components/VoiceCallPanel.vue?vue&type=script&setup=true&lang.ts
 var _hoisted_1$2 = { class: "voice-call-panel__status" };
 var _hoisted_2$1 = {
 	key: 0,
@@ -1357,8 +1331,7 @@ var _hoisted_21 = ["aria-label", "value"];
 var _hoisted_22 = { value: "" };
 var _hoisted_23 = ["value"];
 var _hoisted_24 = ["title", "aria-label"];
-//#endregion
-//#region plugins/voice-call/src/components/VoiceCallPanel.vue
+// plugins/voice-call/src/components/VoiceCallPanel.vue
 var VoiceCallPanel_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ defineComponent({
 	__name: "VoiceCallPanel",
 	props: {
@@ -1515,8 +1488,7 @@ var VoiceCallPanel_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* 
 		};
 	}
 }), [["__scopeId", "data-v-52a96b0b"]]);
-//#endregion
-//#region plugins/voice-call/src/runtime/voiceCallStoreAccess.ts
+// plugins/voice-call/src/runtime/voiceCallStoreAccess.ts
 /**
 * 默认空状态，确保 resolveState() 在任何时候都可安全访问。
 * 当 setVoiceCallState() 被调用时，这些 ref 会被替换为真正运行时状态。
@@ -1541,8 +1513,7 @@ var participants = computed(() => resolveState().participants.value);
 computed(() => resolveState().inputDevices.value);
 computed(() => resolveState().outputDevices.value);
 computed(() => resolveState().activeSummary.value);
-//#endregion
-//#region plugins/voice-call/src/composables/createVoiceCallStatePort.ts
+// plugins/voice-call/src/composables/createVoiceCallStatePort.ts
 function fromNativeSession(session) {
 	return {
 		sessionId: session.session_id,
@@ -1650,8 +1621,7 @@ function createVoiceCallStatePort() {
 		}
 	};
 }
-//#endregion
-//#region plugins/voice-call/src/runtime/governance.ts
+// plugins/voice-call/src/runtime/governance.ts
 function getRoomGovernanceCapabilities() {
 	return { forChannel(_roomId) {
 		return { async listMembers() {
@@ -1659,12 +1629,10 @@ function getRoomGovernanceCapabilities() {
 		} };
 	} };
 }
-//#endregion
-//#region plugins/voice-call/src/components/VoiceCallHost.vue?vue&type=script&setup=true&lang.ts
+// plugins/voice-call/src/components/VoiceCallHost.vue?vue&type=script&setup=true&lang.ts
 var _hoisted_1$1 = { class: "voice-call-host" };
 var DEVICE_POLL_INTERVAL_MS = 3e3;
-//#endregion
-//#region plugins/voice-call/src/components/VoiceCallHost.vue
+// plugins/voice-call/src/components/VoiceCallHost.vue
 var VoiceCallHost_default = /* @__PURE__ */ defineComponent({
 	__name: "VoiceCallHost",
 	props: {
@@ -1933,8 +1901,7 @@ var VoiceCallHost_default = /* @__PURE__ */ defineComponent({
 		};
 	}
 });
-//#endregion
-//#region plugins/voice-call/src/components/CallRecordBubble.vue?vue&type=script&setup=true&lang.ts
+// plugins/voice-call/src/components/CallRecordBubble.vue?vue&type=script&setup=true&lang.ts
 var _hoisted_1 = { class: "call-record-bubble" };
 var _hoisted_2 = { class: "call-record-bubble__header" };
 var _hoisted_3 = { class: "call-record-bubble__title" };
@@ -1952,8 +1919,7 @@ var _hoisted_11 = { class: "call-record-bubble__row" };
 var _hoisted_12 = { class: "call-record-bubble__label" };
 var _hoisted_13 = { class: "call-record-bubble__value call-record-bubble__value--status" };
 var _hoisted_14 = { class: "call-record-bubble__footer" };
-//#endregion
-//#region plugins/voice-call/src/components/CallRecordBubble.vue
+// plugins/voice-call/src/components/CallRecordBubble.vue
 var CallRecordBubble_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/* @__PURE__ */ defineComponent({
 	__name: "CallRecordBubble",
 	props: {
@@ -2021,8 +1987,7 @@ var CallRecordBubble_default = /*#__PURE__*/ _plugin_vue_export_helper_default(/
 		};
 	}
 }), [["__scopeId", "data-v-9c3ff1ce"]]);
-//#endregion
-//#region plugins/voice-call/src/index.ts
+// plugins/voice-call/src/index.ts
 /**
 * @fileoverview voice-call 插件入口（Cordis v2 契约）。
 * @description
@@ -2109,5 +2074,4 @@ function apply(ctx) {
 	onVoiceCallEvent("voice_call:state_change", () => {});
 	onVoiceCallEvent("voice_call:video_signaling", () => {});
 }
-//#endregion
 export { apply, inject, manifest, name };

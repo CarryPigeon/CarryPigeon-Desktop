@@ -12,7 +12,7 @@ jobs:
 
         steps:
             - name: Checkout code
-              uses: actions/checkout@v4
+              uses: actions/checkout@v7
 
             - name: Setup Rust
               uses: dtolnay/rust-toolchain@stable
@@ -37,10 +37,10 @@ jobs:
 
             # 省略 version，使用 package.json 的 packageManager 字段
             - name: Setup pnpm
-              uses: pnpm/action-setup@v4
+              uses: pnpm/action-setup@v6
 
             - name: Setup Node.js
-              uses: actions/setup-node@v4
+              uses: actions/setup-node@v7
               with:
                   node-version: "lts/*"
                   cache: "pnpm"
@@ -75,7 +75,7 @@ jobs:
 
         steps:
             - name: Checkout code
-              uses: actions/checkout@v4
+              uses: actions/checkout@v7
 
             - name: Setup Rust
               uses: dtolnay/rust-toolchain@stable
@@ -101,10 +101,10 @@ jobs:
 
             # 省略 version，使用 package.json 的 packageManager 字段
             - name: Setup pnpm
-              uses: pnpm/action-setup@v4
+              uses: pnpm/action-setup@v6
 
             - name: Setup Node.js
-              uses: actions/setup-node@v4
+              uses: actions/setup-node@v7
               with:
                   node-version: "lts/*"
                   cache: "pnpm"
@@ -119,7 +119,7 @@ jobs:
                   echo "APP_VERSION=${APP_VERSION}" >> $GITHUB_ENV
 
             - name: Build and Release with Tauri Action
-              uses: tauri-apps/tauri-action@v0
+              uses: tauri-apps/tauri-action@v1
               env:
                   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
               with:
