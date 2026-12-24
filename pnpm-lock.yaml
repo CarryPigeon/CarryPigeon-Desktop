@@ -197,8 +197,8 @@ importers:
         specifier: ^1.29.1
         version: 1.29.1
       tdesign-vue-next:
-        specifier: ^1.20.3
-        version: 1.20.3(vue@3.5.47(typescript@6.0.3))
+        specifier: ^1.21.1
+        version: 1.21.1(vue@3.5.47(typescript@6.0.3))
       vue:
         specifier: ^3.5.47
         version: 3.5.47(typescript@6.0.3)
@@ -1733,13 +1733,13 @@ packages:
   symbol-tree@3.2.4:
     resolution: {integrity: sha512-9QNk5KwDF+Bvz+PyObkmSYjI5ksVUYtjW7AU22r2NKcfLJcXp96hkDWU3+XndOsUb+AQ9QhfzfCT2O+CNWT5Tw==}
 
-  tdesign-icons-vue-next@0.4.6:
-    resolution: {integrity: sha512-ajxPqk3yiWkhxlllgLgCA6hf13KllxPtSHch/OUP3mzWlYSfVzpZwB68eJ/crJcDA2Cfl2VNyiXnZV9Rwu0ZKQ==}
+  tdesign-icons-vue-next@0.4.12:
+    resolution: {integrity: sha512-isuKOIBdOdQCCeWDiOfvdZSucXa0KC6wLBy2YvNLpRZhVxL7SjDVTulCncehzt4JFzi81LI0+dCVohw6GbfjPA==}
     peerDependencies:
       vue: ^3.0.0
 
-  tdesign-vue-next@1.20.3:
-    resolution: {integrity: sha512-DYcZN1d1zSiwSIimgU63rTjBgaxPF3fVgBEN/X3M5R3OStnAnXh+DG6RfrENGJPKXVD3oUcYk37c7uE+hKdJEw==}
+  tdesign-vue-next@1.21.1:
+    resolution: {integrity: sha512-Nl1X2FvZIn9G71XeriX+qqQJyAlHsw/A9OKIK+mWaQw1GL0bAD6RFGULSg8abhTRON5uDdy/gbJbNiWdt6V6JQ==}
     engines: {node: '>= 18'}
     peerDependencies:
       vue: '>=3.1.0'
@@ -2146,7 +2146,7 @@ snapshots:
 
   '@babel/parser@7.29.7':
     dependencies:
-      '@babel/types': 7.29.7
+      '@babel/types': 7.29.18
 
   '@babel/parser@8.0.4':
     dependencies:
@@ -2724,7 +2724,7 @@ snapshots:
 
   '@vue/compiler-core@3.5.40':
     dependencies:
-      '@babel/parser': 7.29.7
+      '@babel/parser': 7.29.18
       '@vue/shared': 3.5.40
       entities: 7.0.1
       estree-walker: 2.0.2
@@ -3194,7 +3194,7 @@ snapshots:
 
   magic-string@0.30.21:
     dependencies:
-      '@jridgewell/sourcemap-codec': 1.5.5
+      '@jridgewell/sourcemap-codec': 1.6.0
 
   magic-string@1.4.5:
     dependencies:
@@ -3391,12 +3391,12 @@ snapshots:
 
   symbol-tree@3.2.4: {}
 
-  tdesign-icons-vue-next@0.4.6(vue@3.5.47(typescript@6.0.3)):
+  tdesign-icons-vue-next@0.4.12(vue@3.5.47(typescript@6.0.3)):
     dependencies:
       '@babel/runtime': 7.29.7
       vue: 3.5.47(typescript@6.0.3)
 
-  tdesign-vue-next@1.20.3(vue@3.5.47(typescript@6.0.3)):
+  tdesign-vue-next@1.21.1(vue@3.5.47(typescript@6.0.3)):
     dependencies:
       '@babel/runtime': 7.29.7
       '@popperjs/core': 2.11.8
@@ -3408,7 +3408,7 @@ snapshots:
       lodash-es: 4.18.1
       mitt: 3.0.1
       sortablejs: 1.15.7
-      tdesign-icons-vue-next: 0.4.6(vue@3.5.47(typescript@6.0.3))
+      tdesign-icons-vue-next: 0.4.12(vue@3.5.47(typescript@6.0.3))
       tinycolor2: 1.6.0
       validator: 13.15.35
       vue: 3.5.47(typescript@6.0.3)
